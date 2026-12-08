@@ -179,16 +179,29 @@
       ]
     },
     {
-      "title": "OpenETA · Embodied Task Agent",
+      "title": "OpenETA / ETA0 · 执行器主导的物理 Agent",
       "url": "https://github.com/OpenMOSS/OpenETA",
       "repo": "https://github.com/OpenMOSS/OpenETA",
-      "license": "公开代码与架构文档",
-      "observe": "提供物理任务中的观察、推理、动作调用、结果验证和恢复链路，适合研究 Tool Registry 与执行边界。",
-      "boundary": "具体可运行实现以仓库当前发布内容为准；工具回执不能直接等同于环境任务成功。",
+      "license": "Apache-2.0 运行时代码；ETA0-27B 与 DFlash2 草稿权重已发布，权重条款另核",
+      "observe": "2026-11-30 发布 ETA0-27B：单轮由本地多模态模型自主观察、生成笛卡尔动作并读取执行反馈；可选上层仅在轮次边界澄清、检索示例、修订下一轮。原 Stage 2 多工具 Runtime 保留在 harness-stage2 分支。",
+      "boundary": "官方同 harness 1,640 项任务得分 64.27%（PEAR 56.59%）；LIBERO 287/400，真机桌面抓放 9/10、一次示例插花 3/5。模拟器原生进度查询与真机传感反馈不可混同；发布结果不代表每种新运行模式均获验证。",
       "lessons": [
         "agent-architecture",
         "skill-orchestration",
-        "closed-loop-recovery"
+        "closed-loop-recovery",
+        "agent-evaluation"
+      ]
+    },
+    {
+      "title": "Neso · 交互强化学习驱动的 Robot-Use Agent",
+      "url": "https://molinx.com/research/neso/",
+      "repo": "https://github.com/molinx-ai/Neso",
+      "license": "公开 4B/27B 权重、18K 轨迹和推理/评估代码；完整 RL 训练复现尚未核实",
+      "observe": "2026-12-01 发布。VLM 直接输出末端动作请求并根据物理反馈循环修正；用可验证进度、树形课程与上下文退火在仿真中训练 27B，再将成功轨迹蒸馏到 4B。与 RAX 的冻结模型写程序、VoLoAgent 的 VLA 技能路由不同。",
+      "boundary": "LIBERO-Spatial 27B 70.6%，Spatial-PRO 68.2%；RoboDojo General Pick-up 60%，三任务平均 25.1%；未做真机微调的 OpenArm 四任务 12/40。仅 Spatial 训练，非通用长时序或高频接触控制的证明。",
+      "lessons": [
+        "skill-orchestration",
+        "agent-evaluation"
       ]
     },
     {
