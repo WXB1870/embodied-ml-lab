@@ -44,17 +44,76 @@ test('Homepage catalog, appendices and practice link to their registered courses
  const html=evaluate('renderCatalog()');
  assert.ok(html.includes('href="#chapter-robot-agent"')&&html.includes('id="chapter-robot-agent"'));
  assert.ok(!html.includes('核心课程')&&!html.includes('含手撕'));
+ const start=html.indexOf('<div class="chapter-list">');
+ assert.ok(start>0);
+ const catalog=html.slice(start),header=html.slice(0,start);
+ for(const id of ['tensor','returns-bellman']){
+  assert.ok(header.includes(evaluate('lessonHref('+JSON.stringify(id)+')')));
+ }
  for(const module of curriculum.modules){
+  assert.ok(catalog.includes('id="chapter-'+module.id+'"'));
   let last=-1;
   for(const id of module.lessons){
    const href=evaluate('lessonHref('+JSON.stringify(id)+')');
-   const index=html.indexOf(href);
+   const index=catalog.indexOf(href);
    assert.ok(index>last,id+' missing or out of order');
    last=index;
   }
  }
  const practice=evaluate('renderPractice()');
  assert.ok(practice.includes('手撕题库')&&practice.includes('/learn/generative-post-training/?tab=exercise'));
+});
+
+test('Sequential reading skips electives and rejoins the main path after a detour',()=>{
+ const stages=curriculum.modules.filter(m=>m.id!=='appendix');
+ const main=stages.flatMap(m=>m.lessons.filter(id=>!m.further?.includes(id)));
+ const href=id=>evaluate(`lessonHref(${JSON.stringify(id)})`);
+ const footer=id=>evaluate(`renderRelated('lesson',byId[${JSON.stringify(id)}])`);
+ for(const [i,id] of main.entries()){
+  const html=footer(id);
+  if(i)assert.ok(html.includes('href="'+href(main[i-1])+'"'),id+' previous lesson');
+  if(i+1<main.length)assert.ok(html.includes('class="next" href="'+href(main[i+1])+'"'),id+' next lesson');
+  else assert.ok(html.includes('回到首页'));
+ }
+ for(const [i,m] of stages.entries()){
+  for(const id of m.further||[]){
+   const html=footer(id);
+   assert.ok(html.includes('回到主线')&&html.includes(href(stages[i+1].lessons[0])));
+  }
+ }
+ assert.equal(main[main.indexOf('attention')+1],'transformer');
+ assert.equal(main[main.indexOf('returns-bellman')+1],'policy-gradient');
+ assert.equal(main[main.indexOf('policy-gradient')+1],'ppo');
+ assert.equal(lessons.find(l=>l.id==='transformer').introLabId,'visibility-mask');
+});
+
+test('Search includes expandable reading and prediction questions',()=>{
+ evaluate('buildSearchIndex()');
+ for(const lesson of lessons.filter(l=>l.module!=='legacy')){
+  const entries=evaluate(`searchIndex.filter(e=>e.key===${JSON.stringify(lesson.id)}&&e.kind==='section')`);
+  const sections=[...lesson.sections,...(lesson.advancedSections||[])];
+  assert.equal(entries.length,sections.length,lesson.id);
+  for(const [index,section] of sections.entries()){
+   if(section.predict)assert.ok(entries[index].normalized.includes(evaluate(`normalize(${JSON.stringify(section.predict.ask)})`)));
+   if(index>=lesson.sections.length)assert.ok(entries[index].href.includes('&section='+section.id));
+  }
+ }
+});
+
+test('Saved section URLs follow moved material and prior subject names remain searchable',()=>{
+ for(const [oldId,sections] of Object.entries(curriculum.movedSections)){
+  for(const [key,[newId,section]] of Object.entries(sections)){
+   for(const query of ['section='+key,'anchor=section-'+key]){
+    const url=evaluate(`routeHref('#/learn/${oldId}?${query}')`);
+    assert.equal(url,basePath+'/learn/'+newId+'/?tab=theory&section='+section);
+    assert.ok(fs.readFileSync(path.join(dist,'learn',newId,'index.html'),'utf8').includes('id="section-'+section+'"'));
+   }
+  }
+ }
+ for(const [subject,ids] of Object.entries(curriculum.subjectIndex)){
+  const matches=evaluate(`searchIndex.filter(e=>e.kind==='article'&&e.normalized.includes(normalize(${JSON.stringify(subject)}))).map(e=>e.key)`);
+  for(const id of ids)assert.ok(matches.includes(id),subject+' '+id);
+ }
 });
 
 test('Search indexes chapter titles and body text for the two completed modules',()=>{
@@ -101,7 +160,13 @@ for(const lesson of lessons){
   assert.ok(!html.includes('id="discussion"'));
   assert.ok(!html.includes('class="key-points"'));
   assert.ok(!html.includes('learning-connections')&&!html.includes('related-details'));
-  if(lesson.prerequisites.length)assert.equal((html.match(/class="prerequisite-reading"/g)||[]).length,1);
+  if(lesson.prerequisites.length){
+   assert.equal((html.match(/class="prerequisite-reading"/g)||[]).length,1);
+   assert.ok(html.indexOf('class="prerequisite-reading"')<html.indexOf('class="reader-body"'));
+  }
+  const predictions=lesson.sections.filter(s=>s.predict);
+  assert.equal((published.match(/<details class="prediction">/g)||[]).length,predictions.length);
+  if(lesson.advancedSections?.length)assert.ok(published.includes('id="further-reading"'));
   if(lesson.theoryOnly){
    assert.ok(!html.includes('class="chapter-goals"')&&!html.includes('id="chapter-review"'));
    assert.ok(!html.includes('class="article-action"')&&!html.includes('<pre')&&!html.includes('class="inline-visual"'));

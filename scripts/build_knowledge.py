@@ -35,6 +35,9 @@ def section_learning_markdown(section, asset_prefix='../../'):
     if section.get('focus'):
         focus = section['focus']
         lines += ['### ' + focus['title'], focus['explanation'], focus['check']]
+    if section.get('predict'):
+        question = section['predict']
+        lines += ['**' + question['ask'] + '**', question['answer']]
     return '\n\n'.join(lines)
 
 

@@ -25,12 +25,18 @@
       {
         "title": "轴语义与布局",
         "body": [
-          "张量是按多个索引访问的数值数组。shape 描述每条索引轴的长度，但不告诉模型轴的含义。[B,T,D] 可以表示 B 条序列、每条 T 个时刻、每时刻 D 个特征，也可以被错误地解释成 B 个样本、T 个相机、D 个像素。两者元素数量一样，代码仍可能正常运行。因此在输入和输出旁同时写出“形状、轴名、单位、dtype、有效位”，比只打印一个 torch.Size 更有用。",
-          "Batch 轴通常表示独立样本。只沿最后一维执行 Linear 时，各样本没有发生混合；若把 Batch 轴当 token 轴送进 Attention，模型就可能读取同批次其他样本。排查这种错误可以固定一个样本，只替换同批次其他样本，检查它的输出是否改变。BatchNorm 等明确依赖批统计的算子需要另行解释；不能在未区分 train/eval 时将所有输出变化都判断为泄漏。",
-          "建立约定后，再从一个具体元素出发跟踪索引。例如给 x[b,t,d] 填入 \\(100b+10t+d\\)，可以直接观察一个变换后相邻的数来自同一时间还是不同样本。随机张量能检查数值范围，却不如编码索引适合发现轴被交换、展平顺序变化和视角拼接错误。"
+          "为了看清索引，暂时把测量值换成编号 100b + 10t + d。第一个样本第一帧是 [0,1]，第二个样本最后一帧是 [120,121]。取后者要写 x[1,2]。",
+          "取最后一个坐标和取最后一个时刻是两件事。`x[..., -1]` 给每帧留下一个数，结果是 [2,3]。`x[:, -1, :]` 给每条轨迹留下一帧，结果是 [2,2]。",
+          "`dim=-1` 从右往左数第一根轴。对 [B,T,D] 做 `mean(dim=-1)` 会平均一帧里的 D 个数。要让每条轨迹的两个坐标各自沿时间取平均，应该用哪根轴？"
         ],
         "id": "0",
-        "lead": "轴是张量中一条独立的索引维度，布局是这些索引与元素存储顺序的对应方式。[B,T,D] 的三条轴可以分别表示样本、时间与特征，但这个含义需要我们声明。先给轴命名，才能判断后续操作是在变换特征还是在混合样本。"
+        "lead": "把一次抓取当成一个样本。用 b 标记样本、t 标记时刻、d 标记坐标。三个索引都从 0 开始。",
+        "code": "import torch\nx = torch.tensor([[[100*b+10*t+d for d in range(2)]\n                    for t in range(3)] for b in range(2)], dtype=torch.float32)\nprint(x[1, 2].tolist())\nprint(x.mean(dim=1).tolist())",
+        "codeExplanation": "时间在轴 1。第一行输出 [120,121]，第二行输出 [[10,11],[110,111]]。把第二个样本改成全零，第一条轨迹的平均值应保持不变。",
+        "predict": {
+          "ask": "`x.sum(dim=-1)` 的形状是什么？右下角的数是多少？",
+          "answer": "最后一维是坐标轴。把每一帧的两个坐标相加，剩下 2 条轨迹、每条 3 帧，形状为 [2,3]。右下角是 120 + 121 = 241。"
+        }
       },
       {
         "title": "线性投影沿哪一维计算",
@@ -100,40 +106,12 @@
         "title": "归约轴和分母共同决定平均了什么",
         "body": [
           "sum 与 mean 都会消去指定的轴，keepdim=True 保留长度为 1 的占位，有助于后续广播。例如 x.mean(dim=1,keepdim=True) 对每条序列求时间均值，结果 [B,1,D]；若不保留维度，结果 [B,D] 与原 x 相减时可能错误广播。不要先把所有维度 mean 成一个标量，再猜它代表样本平均还是 token 平均。",
-          "带 Padding 的序列不能直接在 T 上平均。有效池化应先选出有效值，求和，再除以每条序列的有效长度。全无效序列需要明确返回值或拒绝输入。若无效位置含 NaN，先乘零并不能清除它；NaN×0 仍为 NaN，应该在归约前使用安全选择。输出形状、有效位和空序列策略应一起写进函数约定，否则同一段代码会在不同数据集上悄悄改变含义。"
+          "带 Padding 的序列不能直接在 T 上平均。有效池化应先选出有效值，求和，再除以每条序列的有效长度。全无效序列需要明确返回值或拒绝输入。若无效位置含 NaN，先乘零并不能清除它；NaN×0 仍为 NaN，应该在归约前使用安全选择。输出形状、有效位和空序列策略应一起写进函数约定，否则同一段代码会在不同数据集上悄悄改变含义。",
+          "下一课把每条记录缩小到一个数字。我们要用这批距离和位移[学出一个参数](#/learn/linear-policy)。"
         ],
         "formula": "\\bar x_{bd}=\\frac{\\sum_t m_{bt}x_{btd}}{\\sum_t m_{bt}},\\qquad \\sum_t m_{bt}>0",
         "id": "4",
         "lead": "归约是沿指定轴把多个元素汇成较少元素的操作，例如求和或求均值。归约轴决定合并哪些对象，分母决定每个对象的权重。先说清要平均样本、时间还是标量，才能让一个最终数值对应正确的统计问题。"
-      },
-      {
-        "title": "索引、拼接与复制会影响语义和梯度",
-        "body": [
-          "cat 沿已有轴连接，stack 创建新轴。两张 [B,C,H,W] 图像用 stack(dim=1) 得到 [B,2,C,H,W]，显式保留视角轴；cat(dim=0) 得到 [2B,C,H,W]，需要另存映射才能恢复原样本；cat(dim=1) 得到 [B,2C,H,W]，把两个视角解释成同一空间网格上的额外通道，是不同的模型假设。",
-          "普通切片经常共享原存储，高级索引常产生新张量；是否复制不能代替是否可微的判断。索引选出的数值通常仍能把梯度传回被选位置，重复索引会累加贡献；整数索引本身一般没有可学习梯度。detach 断开求导关系，clone 复制数据但通常保留求导路径。修改别名张量还可能触发 autograd 的版本检查，因此排查原地操作时必须同时查看数据共享关系。"
-        ],
-        "id": "5",
-        "lead": "索引选择已有元素，拼接连接多个数组，复制则创建新的存储。cat 沿已有轴连接，stack 新建一条轴，因此它们保留样本和视角身份的方式不同。这里同时追踪数值的来源与梯度应回到的位置。"
-      },
-      {
-        "title": "dtype、设备与连续性",
-        "body": [
-          "神经网络特征通常为浮点，类别索引和 Embedding 输入通常使用整数，Mask 通常为布尔。把标签随图像一起转成浮点，可能改变损失 API 选择的监督形式；把本应连续的特征转为整数，会丢失数值与梯度信息。device 不一致会产生显式错误，但隐式创建 CPU 常量也可能在循环中引入不必要的数据迁移。",
-          "创建辅助张量时优先从参考张量继承 dtype 和 device，例如 zeros_like、new_zeros；但索引仍应按索引约定选 long。浮点乘加存在舍入误差，不能要求不同内核和批处理方式逐位一致，测试使用合适的 atol 与 rtol。另一方面，容差不能替代 shape 检查：广播后的错误结果也可能在小样本上数值接近，应先保证形状完全一致，再判断误差。"
-        ],
-        "id": "6",
-        "lead": "dtype 指元素采用的数值类型，device 指张量所在的计算设备，连续性描述逻辑顺序与存储步幅是否符合连续布局。它们分别影响可表达的数、可执行的运算和数据访问方式，不能仅凭 shape 判断一个张量接口是否完整。"
-      },
-      {
-        "title": "张量计算的边界检查",
-        "body": [
-          "一个有效的张量测试需要覆盖典型输入和会破坏巧合的输入。除了正常 Batch，还应有 B=1、T=1、不等长序列、不同特征数和非连续张量。无参数 squeeze() 会删除所有长度为 1 的维度，常在 B=1 时让 Batch 轴消失；明确 squeeze(dim) 才能表达要删除哪条轴。一次固定尺寸通过并不等于函数支持题设的全部尺寸。",
-          "把测试分成三层：首先断言输出形状、dtype、设备及有限值；然后用小整数手算关键元素；最后用 Batch 扰动、Padding 扰动或等价重排验证语义不变性。若函数要求可微，再对输入与参数检查梯度。代码阅读时沿这三层逐步缩小问题，比只打印一个最终 loss 更能找到首次发生语义变化的位置。",
-          "逐项核对线性投影可以检验轴的含义：哪些轴保留、哪些轴收缩、哪些值被复用、是否发生了跨样本交互。把每项检查对应到一组具体索引，比只核对最后的 shape 更容易发现计算含义已经改变。",
-          "张量计算的核心是保留元素的身份：先声明轴与数值约定，再用投影、轴变换、广播和归约表达所需操作。形状通过检查以后，还应能指出一个输出元素来自哪些输入元素。"
-        ],
-        "id": "7",
-        "lead": "单个形状下的成功运行容易被维度相等或批次较大等巧合掩盖。要判断函数是否实现了预期语义，需要设计会打破这些巧合的输入，并把形状检查、手算数值与不变量验证连成一组证据。"
       }
     ],
     "shapes": [
@@ -260,18 +238,49 @@
       "reshape 重分组，permute 换轴；contiguous 不会修正语义错误。",
       "权重与 Mask 显式补单例维，并用 B、T、D 不相等的输入测试。"
     ],
-    "lead": "在深度学习计算中，张量是带有确定形状的数值数组：标量、向量和矩阵分别对应零、一、二维，更高维数组还可以组织批量与序列。形状说明每个轴有多长，轴的语义说明这些数表示样本、时间还是特征；二者共同确定运算含义。本章先认识张量与轴，再追踪投影、轴变换、广播和汇总，最后核对元素身份是否保留。",
+    "lead": "相机同时记录两次抓取，每次三个时刻，每个时刻保存两个坐标。你拿到一个形状为 [2,3,2] 的数组。怎样只取第二次抓取的最后一帧？先让每个数告诉你它来自哪里。",
     "relatedLessons": [
       "mlp",
       "cnn-receptive-field",
       "attention"
+    ],
+    "advancedSections": [
+      {
+        "title": "索引、拼接与复制会影响语义和梯度",
+        "body": [
+          "cat 沿已有轴连接，stack 创建新轴。两张 [B,C,H,W] 图像用 stack(dim=1) 得到 [B,2,C,H,W]，显式保留视角轴；cat(dim=0) 得到 [2B,C,H,W]，需要另存映射才能恢复原样本；cat(dim=1) 得到 [B,2C,H,W]，把两个视角解释成同一空间网格上的额外通道，是不同的模型假设。",
+          "普通切片经常共享原存储，高级索引常产生新张量；是否复制不能代替是否可微的判断。索引选出的数值通常仍能把梯度传回被选位置，重复索引会累加贡献；整数索引本身一般没有可学习梯度。detach 断开求导关系，clone 复制数据但通常保留求导路径。修改别名张量还可能触发 autograd 的版本检查，因此排查原地操作时必须同时查看数据共享关系。"
+        ],
+        "id": "5",
+        "lead": "索引选择已有元素，拼接连接多个数组，复制则创建新的存储。cat 沿已有轴连接，stack 新建一条轴，因此它们保留样本和视角身份的方式不同。这里同时追踪数值的来源与梯度应回到的位置。"
+      },
+      {
+        "title": "dtype、设备与连续性",
+        "body": [
+          "神经网络特征通常为浮点，类别索引和 Embedding 输入通常使用整数，Mask 通常为布尔。把标签随图像一起转成浮点，可能改变损失 API 选择的监督形式；把本应连续的特征转为整数，会丢失数值与梯度信息。device 不一致会产生显式错误，但隐式创建 CPU 常量也可能在循环中引入不必要的数据迁移。",
+          "创建辅助张量时优先从参考张量继承 dtype 和 device，例如 zeros_like、new_zeros；但索引仍应按索引约定选 long。浮点乘加存在舍入误差，不能要求不同内核和批处理方式逐位一致，测试使用合适的 atol 与 rtol。另一方面，容差不能替代 shape 检查：广播后的错误结果也可能在小样本上数值接近，应先保证形状完全一致，再判断误差。"
+        ],
+        "id": "6",
+        "lead": "dtype 指元素采用的数值类型，device 指张量所在的计算设备，连续性描述逻辑顺序与存储步幅是否符合连续布局。它们分别影响可表达的数、可执行的运算和数据访问方式，不能仅凭 shape 判断一个张量接口是否完整。"
+      },
+      {
+        "title": "张量计算的边界检查",
+        "body": [
+          "一个有效的张量测试需要覆盖典型输入和会破坏巧合的输入。除了正常 Batch，还应有 B=1、T=1、不等长序列、不同特征数和非连续张量。无参数 squeeze() 会删除所有长度为 1 的维度，常在 B=1 时让 Batch 轴消失；明确 squeeze(dim) 才能表达要删除哪条轴。一次固定尺寸通过并不等于函数支持题设的全部尺寸。",
+          "把测试分成三层：首先断言输出形状、dtype、设备及有限值；然后用小整数手算关键元素；最后用 Batch 扰动、Padding 扰动或等价重排验证语义不变性。若函数要求可微，再对输入与参数检查梯度。代码阅读时沿这三层逐步缩小问题，比只打印一个最终 loss 更能找到首次发生语义变化的位置。",
+          "逐项核对线性投影可以检验轴的含义：哪些轴保留、哪些轴收缩、哪些值被复用、是否发生了跨样本交互。把每项检查对应到一组具体索引，比只核对最后的 shape 更容易发现计算含义已经改变。",
+          "张量计算的核心是保留元素的身份：先声明轴与数值约定，再用投影、轴变换、广播和归约表达所需操作。形状通过检查以后，还应能指出一个输出元素来自哪些输入元素。"
+        ],
+        "id": "7",
+        "lead": "单个形状下的成功运行容易被维度相等或批次较大等巧合掩盖。要判断函数是否实现了预期语义，需要设计会打破这些巧合的输入，并把形状检查、手算数值与不变量验证连成一组证据。"
+      }
     ]
   },
   {
     "id": "attention",
     "number": 13,
     "module": "transformers",
-    "title": "注意力机制：MHA、MQA 与 GQA",
+    "title": "注意力机制与按指令读取信息",
     "subtitle": "围绕注意力机制：MHA、MQA 与 GQA，完成理论推导、PyTorch 实现与面试手撕训练。",
     "minutes": 110,
     "tags": [
@@ -285,8 +294,8 @@
       "面试手撕"
     ],
     "prerequisites": [
-      "tensor",
-      "mlp"
+      "cnn-receptive-field",
+      "probability"
     ],
     "objectives": [
       "用缩放点积公式从 Q/K/V 算出权重和读出，指出 Softmax 沿哪个轴。",
@@ -295,6 +304,23 @@
     ],
     "why": "VLA 中图像、语言、状态和动作是否真正交换信息，取决于 token 的组织与注意力可见性。读懂一张 Mask 比只知道模型用了 Transformer 更接近实际训练。",
     "sections": [
+      {
+        "id": "read-a-shelf",
+        "title": "让同一幅图回答两个问题",
+        "lead": "先试一个拿红盒的查询。把匹配红色的分数设为 ln 3，另一个设为 0。沿用刚学过的 Softmax，左右两个权重就是 3/4 和 1/4。",
+        "body": [
+          "加权后读出 −0.5。把指令改成拿蓝盒，左右权重交换，结果变成 +0.5。方向对了，但还没读到精确位置，另一个候选仍占四分之一。试着把匹配分数改为 ln 99，读出会更靠近哪一侧？",
+          "现在给三个量命名。指令构成查询 Query，盒子用于匹配的颜色特征是 Key，想读出的位置是 Value。这里只手工规定分数，下一节让查询和键的点积产生分数。"
+        ],
+        "formula": "o=\\tfrac34(-1)+\\tfrac14(+1)=-0.5",
+        "formulaFirst": true,
+        "code": "from math import exp, log\ndef read(scores, positions):\n    weights = [exp(s) for s in scores]\n    return sum(w*p for w, p in zip(weights, positions)) / sum(weights)\n\nprint(round(read([log(3), 0], [-1, 1]), 2))\nprint(round(read([0, log(3)], [-1, 1]), 2))",
+        "codeExplanation": "依次读出 −0.5、+0.5。只交换位置，盒子真的移动了。若把分数和位置一起换序，只改变了记录顺序，读出不变。",
+        "predict": {
+          "ask": "取红盒时，把匹配分数改成 ln 99，读出会到 −1 吗？",
+          "answer": "权重变成 99/100 和 1/100。读出为 −0.99 + 0.01 = −0.98。蓝盒仍贡献了 1% 的权重。"
+        }
+      },
       {
         "title": "注意力的核心公式：一次查询怎样读出信息",
         "body": [
@@ -328,6 +354,42 @@
         "code": "import math\nimport torch\n\nq = torch.tensor([[math.sqrt(2.0), 0.0]], dtype=torch.float64)\nk = q.new_tensor([[0.0, 1.0], [math.log(3.0), 0.0]])\nv = q.new_tensor([[2.0, 0.0], [0.0, 4.0]])\nweights = (q @ k.T / math.sqrt(q.shape[-1])).softmax(dim=-1)\nout = weights @ v\ntorch.testing.assert_close(weights, q.new_tensor([[0.25, 0.75]]))\ntorch.testing.assert_close(out, q.new_tensor([[0.5, 3.0]]))\nprint(weights.tolist(), out.tolist())",
         "codeKind": "runnable",
         "codeExplanation": "这里用同一组数字复现手算。交换 v 的两行后，weights 不变，但 out 变为 [[1.5, 1.0]]；同时交换 k 和 v 的两行，out 不变。"
+      },
+      {
+        "title": "Self 与 Cross：Q、K、V 从哪里来",
+        "body": [
+          "Cross-Attention 描述 Q 与 K/V 的来源；causal 描述可见性规则。一个 Cross-Attention 可以读取全部条件，也可以有时间或结构限制；一个 Self-Attention 可以是双向、因果或前缀式。不要因为模块名称含 decoder 就推断所有区域都只能向左读。在动作块的去噪或流匹配网络中，所有带噪动作位置可能同时可用，动作区双向交互也可以成立，但真实未来标签不能以其他路径泄漏。",
+          "设查询端输入为 \\(x_i\\in\\mathbb R^{d_x}\\)，候选端输入为 \\(z_j\\in\\mathbb R^{d_z}\\)，为突出匹配结构先省略偏置。学习投影 \\(q_i=W_Qx_i\\)、\\(k_j=W_Kz_j\\)、\\(v_j=W_Vz_j\\)，其中 \\(W_Q\\in\\mathbb R^{d_k\\times d_x}\\)、\\(W_K\\in\\mathbb R^{d_k\\times d_z}\\)、\\(W_V\\in\\mathbb R^{d_v\\times d_z}\\)。点积可展开为 \\(q_i^\\top k_j=x_i^\\top W_Q^\\top W_Kz_j\\)，因此匹配规则本身由数据学习；它是一个双线性打分，并不预设某种物理相似度。分开的 \\(W_V\\) 允许网络用一组特征匹配、读取另一组内容。三种投影是常见设计，并不是所有注意力形式都必须采用的唯一结构。",
+          "对于自回归位置 i，允许读取不晚于自己的 Key，可写 \\(j\\le i\\)。存在历史缓存 P、当前块长 L 时，当前第 i 个 Query 的全局位置是 P+i，因此应允许 \\(j\\le P+i\\)。直接构造 \\(L\\times(P+L)\\) 的普通左上角下三角矩阵，可能把历史缓存遮掉。信息规则应在全局位置上定义，再转换成当前矩阵；小尺寸手画比盲信 is_causal 标志更可靠。",
+          "Self-Attention 中 Q、K、V 通常来自同一组输入的三种线性投影，并不意味着它们相同；Cross-Attention 中 Query 可来自动作状态，Key/Value 来自视觉语言条件。学到的权重表示该次计算如何组合 Value，不等于可直接解释为物理接触概率或因果重要性。即使某个位置权重大，其 Value 也可能很小，且后续投影、残差和层间传播都会影响最终输出。"
+        ],
+        "id": "6",
+        "lead": "Self-Attention 使用同一组位置产生 Q、K、V，Cross-Attention 则让一组位置的 Q 读取另一组位置的 K/V。因果性描述允许读取的时间范围，与这两种来源关系不同。先分清来源与可见性，再组合具体结构。",
+        "comparison": {
+          "title": "按信息来源和预测协议选择注意力",
+          "columns": [
+            "需要的交互",
+            "常用结构",
+            "可见性由什么决定"
+          ],
+          "rows": [
+            [
+              "一组已知 Token 互相交换上下文",
+              "双向 Self-Attention",
+              "编码任务中本次计算允许使用的全部输入。"
+            ],
+            [
+              "预测下一个尚未观测的 Token",
+              "因果 Self-Attention",
+              "每个位置只能读取其预测时已可获得的前缀。"
+            ],
+            [
+              "动作、文本等查询读取另一组条件",
+              "Cross-Attention",
+              "Q 定义输出位置；K/V 定义候选条件，并按任务设置有效位和时间限制。"
+            ]
+          ]
+        }
       },
       {
         "title": "点积方差与缩放因子",
@@ -367,70 +429,11 @@
         "title": "Mask 的布尔约定",
         "body": [
           "数学上可先定义 allowed[q,k] 表示某个 Query 是否允许读取某个 Key，再把禁止位置加上负无穷，使其 Softmax 权重为零。这一语义与接口布尔值不一定相同：PyTorch SDPA 的布尔 True 表示允许参与，而 nn.MultiheadAttention 的布尔 attn_mask 和 key_padding_mask 用 True 表示禁止或忽略。建议在业务代码中始终保留明确的 allowed，再在调用边界转换，避免多次取反后失去含义。",
-          "浮点 Mask 通常是加到分数上的偏置，不是将 0/1 数值直接乘在概率上。把 0/1 浮点张量传给加法 Mask，会只给允许位置加 1，而不会真正禁止另一些位置。SDPA 的 Mask 需可广播到权重形状；MHA 常用二维 [L,S] 或三维 [B×H,L,S]，另有 [B,S] 的 Key Padding Mask。不能假设两个接口接受完全相同的四维布局，迁移代码时应同时核对值语义、轴和 dtype。"
+          "浮点 Mask 通常是加到分数上的偏置，不是将 0/1 数值直接乘在概率上。把 0/1 浮点张量传给加法 Mask，会只给允许位置加 1，而不会真正禁止另一些位置。SDPA 的 Mask 需可广播到权重形状；MHA 常用二维 [L,S] 或三维 [B×H,L,S]，另有 [B,S] 的 Key Padding Mask。不能假设两个接口接受完全相同的四维布局，迁移代码时应同时核对值语义、轴和 dtype。",
+          "如果给每个位置都配一个查询，就能得到一整排读出结果。把这些结果交给下一层时，原来每个位置的信息还在吗？接下来跟着一行向量走过完整的残差连接。"
         ],
         "id": "4",
         "lead": "注意力 Mask 是声明每个 Query 可以读取哪些 Key 的可见性约束。它改变参与 Softmax 归一化的集合，不是简单地把某个结果乘零。数学上的允许关系应先定义，再转换成具体库的布尔约定。"
-      },
-      {
-        "title": "Padding、无效 Query 与空行",
-        "body": [
-          "Key Padding Mask 只阻止其他位置读取无效 Key，不会自动把无效 Query 的输出归零。Padding Query 仍可能读到有效 Key，甚至通过输出层偏置产生非零结果；若后续池化或 Loss 会看到它，就需要明确排除。Loss Mask、Attention Mask 和输入填充值分别控制监督、信息传播与数值输入，三者不能互相替代。尤其在跨位置网络中，最终 Loss 为零的位置仍可能影响其他有效位置。",
-          "当一整行都被禁止，朴素写法 softmax([-inf,...,-inf]) 会遇到无效的减法。不同实现或内核对这种边界可能有不同处理，不能依靠偶然得到零作为设计约定。教学实现可显式规定空行输出为零，并在归一化前处理空行，确保反向也有限。无效输入若含 NaN，事后乘零仍然是 NaN；必须在参与点积或误差计算前处理不应进入运算的值。"
-        ],
-        "example": {
-          "title": "Key Mask 不等于输出 Mask",
-          "steps": [
-            "一个样本只有前两个有效 Key，第三个 Query 是 Padding。",
-            "让三个 Query 都读取前两个 Key，第三个输出一般仍非零。",
-            "若只把第三个 Query 的 Loss 权重置零，它仍可能在后续层作为 Key 被读取；应在每层保证需要的可见性规则。"
-          ],
-          "conclusion": "有效位要沿整个信息链路传播，不能只在最终损失处补一行乘法。"
-        },
-        "focus": {
-          "kind": "易错",
-          "title": "全遮蔽行要有明确前向和反向约定",
-          "explanation": "给 logits 填负无穷只能定义非空行的普通 Softmax；空行需要单独处理。",
-          "check": "加入全部 Key 无效的样本，验证输出约定、输入梯度和参数梯度均有限；同时测试改变 Padding 内容是否污染有效输出。"
-        },
-        "id": "5",
-        "lead": "Padding 是为组成统一形状而加入的占位，既可能出现在被读取的 Key，也可能出现在发起读取的 Query。禁止读取占位 Key 不会自动规定占位 Query 的输出；全无可见 Key 的行还需要显式定义。"
-      },
-      {
-        "title": "Self 与 Cross：Q、K、V 从哪里来",
-        "body": [
-          "Cross-Attention 描述 Q 与 K/V 的来源；causal 描述可见性规则。一个 Cross-Attention 可以读取全部条件，也可以有时间或结构限制；一个 Self-Attention 可以是双向、因果或前缀式。不要因为模块名称含 decoder 就推断所有区域都只能向左读。在动作块的去噪或流匹配网络中，所有带噪动作位置可能同时可用，动作区双向交互也可以成立，但真实未来标签不能以其他路径泄漏。",
-          "设查询端输入为 \\(x_i\\in\\mathbb R^{d_x}\\)，候选端输入为 \\(z_j\\in\\mathbb R^{d_z}\\)，为突出匹配结构先省略偏置。学习投影 \\(q_i=W_Qx_i\\)、\\(k_j=W_Kz_j\\)、\\(v_j=W_Vz_j\\)，其中 \\(W_Q\\in\\mathbb R^{d_k\\times d_x}\\)、\\(W_K\\in\\mathbb R^{d_k\\times d_z}\\)、\\(W_V\\in\\mathbb R^{d_v\\times d_z}\\)。点积可展开为 \\(q_i^\\top k_j=x_i^\\top W_Q^\\top W_Kz_j\\)，因此匹配规则本身由数据学习；它是一个双线性打分，并不预设某种物理相似度。分开的 \\(W_V\\) 允许网络用一组特征匹配、读取另一组内容。三种投影是常见设计，并不是所有注意力形式都必须采用的唯一结构。",
-          "对于自回归位置 i，允许读取不晚于自己的 Key，可写 \\(j\\le i\\)。存在历史缓存 P、当前块长 L 时，当前第 i 个 Query 的全局位置是 P+i，因此应允许 \\(j\\le P+i\\)。直接构造 \\(L\\times(P+L)\\) 的普通左上角下三角矩阵，可能把历史缓存遮掉。信息规则应在全局位置上定义，再转换成当前矩阵；小尺寸手画比盲信 is_causal 标志更可靠。",
-          "Self-Attention 中 Q、K、V 通常来自同一组输入的三种线性投影，并不意味着它们相同；Cross-Attention 中 Query 可来自动作状态，Key/Value 来自视觉语言条件。学到的权重表示该次计算如何组合 Value，不等于可直接解释为物理接触概率或因果重要性。即使某个位置权重大，其 Value 也可能很小，且后续投影、残差和层间传播都会影响最终输出。"
-        ],
-        "id": "6",
-        "lead": "Self-Attention 使用同一组位置产生 Q、K、V，Cross-Attention 则让一组位置的 Q 读取另一组位置的 K/V。因果性描述允许读取的时间范围，与这两种来源关系不同。先分清来源与可见性，再组合具体结构。",
-        "comparison": {
-          "title": "按信息来源和预测协议选择注意力",
-          "columns": [
-            "需要的交互",
-            "常用结构",
-            "可见性由什么决定"
-          ],
-          "rows": [
-            [
-              "一组已知 Token 互相交换上下文",
-              "双向 Self-Attention",
-              "编码任务中本次计算允许使用的全部输入。"
-            ],
-            [
-              "预测下一个尚未观测的 Token",
-              "因果 Self-Attention",
-              "每个位置只能读取其预测时已可获得的前缀。"
-            ],
-            [
-              "动作、文本等查询读取另一组条件",
-              "Cross-Attention",
-              "Q 定义输出位置；K/V 定义候选条件，并按任务设置有效位和时间限制。"
-            ]
-          ]
-        }
       }
     ],
     "shapes": [
@@ -538,6 +541,16 @@
     "level": "P0",
     "knowledgeChecks": [
       {
+        "question": "保持两种颜色的匹配分数不变，只把两件商品的位置对调，红盒的读出会怎样？",
+        "answer": [
+          "权重仍是 3/4 与 1/4，读出从 −0.5 变成 +0.5。整条键值记录一起换序则结果不变。"
+        ],
+        "codeFocus": "只交换 positions，再同时交换两个列表。",
+        "acceptance": [
+          "说清权重由谁决定，内容由谁提供。"
+        ]
+      },
+      {
         "question": "Cross-Attention 中 Q 长度为 3、K/V 长度为 5，Q/K 每头宽度 4、V 宽度 6，权重与输出分别是什么形状？",
         "answer": [
           "忽略 Batch 和头轴时，\\(QK^\\top\\) 产生 [3,5] 权重矩阵，每行对应一个查询、每列对应一个键。Softmax 应沿五个键的位置归一化，每个查询的有效权重和为一。",
@@ -581,7 +594,7 @@
       "多头拆分需要换轴；Key Padding Mask 不会自动清零无效 Query。",
       "全遮蔽行、缓存偏移和 Dropout 是必须显式测试的边界。"
     ],
-    "lead": "注意力回答一个具体问题：给定当前查询，怎样从多个候选位置读出一条向量？先用一行公式算出一次读取，再追踪多头张量、掩码和 Q/K/V 的来源。权重怎么算，与候选来自哪里，是两个不同的问题。",
+    "lead": "红盒在左、蓝盒在右，位置分别记作 −1 和 +1。上节的全局平均池化给出 0。把“拿红盒”改成“拿蓝盒”，平均数还是 0。能不能让指令来决定两个位置各占多少权重？",
     "extraImplementations": [
       {
         "id": "gqa-reference",
@@ -627,6 +640,30 @@
       "takeaway": "区分注意力的数学定义、Transformer Block 的架构，以及 MQA/GQA 对推理资源的优化。"
     },
     "advancedSections": [
+      {
+        "title": "Padding、无效 Query 与空行",
+        "body": [
+          "Key Padding Mask 只阻止其他位置读取无效 Key，不会自动把无效 Query 的输出归零。Padding Query 仍可能读到有效 Key，甚至通过输出层偏置产生非零结果；若后续池化或 Loss 会看到它，就需要明确排除。Loss Mask、Attention Mask 和输入填充值分别控制监督、信息传播与数值输入，三者不能互相替代。尤其在跨位置网络中，最终 Loss 为零的位置仍可能影响其他有效位置。",
+          "当一整行都被禁止，朴素写法 softmax([-inf,...,-inf]) 会遇到无效的减法。不同实现或内核对这种边界可能有不同处理，不能依靠偶然得到零作为设计约定。教学实现可显式规定空行输出为零，并在归一化前处理空行，确保反向也有限。无效输入若含 NaN，事后乘零仍然是 NaN；必须在参与点积或误差计算前处理不应进入运算的值。"
+        ],
+        "example": {
+          "title": "Key Mask 不等于输出 Mask",
+          "steps": [
+            "一个样本只有前两个有效 Key，第三个 Query 是 Padding。",
+            "让三个 Query 都读取前两个 Key，第三个输出一般仍非零。",
+            "若只把第三个 Query 的 Loss 权重置零，它仍可能在后续层作为 Key 被读取；应在每层保证需要的可见性规则。"
+          ],
+          "conclusion": "有效位要沿整个信息链路传播，不能只在最终损失处补一行乘法。"
+        },
+        "focus": {
+          "kind": "易错",
+          "title": "全遮蔽行要有明确前向和反向约定",
+          "explanation": "给 logits 填负无穷只能定义非空行的普通 Softmax；空行需要单独处理。",
+          "check": "加入全部 Key 无效的样本，验证输出约定、输入梯度和参数梯度均有限；同时测试改变 Padding 内容是否污染有效输出。"
+        },
+        "id": "5",
+        "lead": "Padding 是为组成统一形状而加入的占位，既可能出现在被读取的 Key，也可能出现在发起读取的 Query。禁止读取占位 Key 不会自动规定占位 Query 的输出；全无可见 Key 的行还需要显式定义。"
+      },
       {
         "title": "Softmax 的竞争与读出梯度",
         "body": [
@@ -683,8 +720,7 @@
       "面试手撕"
     ],
     "prerequisites": [
-      "tensor",
-      "attention"
+      "transformer"
     ],
     "objectives": [
       "说明整数 token ID 如何通过 Embedding 变成可训练向量。",
@@ -693,6 +729,17 @@
     ],
     "why": "在同一个 VLA 中，语言 token 序号、图像 patch 位置、动作未来步索引和生成时间可能同时出现。混淆这些索引会使训练代码仍可运行，但条件的实际含义已经改变。",
     "sections": [
+      {
+        "id": "same-token",
+        "title": "同一个词出现两次，查表能区分吗？",
+        "lead": "让输入 ID 为 [2,5,2]。两次取 2 都取同一行权重，因而拿到相同的初始向量。训练时，这两个位置对该行权重的梯度会相加。",
+        "body": [
+          "给双方标上位置 0 和 2。我们希望它们之间隔两格这个事实能进入匹配分数。把整段一起向后平移 7 格，间隔仍应为 2。",
+          "先想象两根指针。让每个位置把指针转过固定角度，两个位置之间的角度差就与间隔成正比。两根指针同时旋转相同角度，夹角和内积都不变。RoPE 把这种旋转用在每一对查询与键的通道上。"
+        ],
+        "code": "import torch\ntable = torch.nn.Embedding(6, 2)\nx = table(torch.tensor([2, 5, 2]))\ntorch.testing.assert_close(x[0], x[2])\nx.sum().backward()\nprint(table.weight.grad[2].tolist())",
+        "codeExplanation": "输出 [2,2]。两个位置各贡献 [1,1]，共享的那一行收到了两次梯度。"
+      },
       {
         "id": "rope-complex",
         "title": "从二维旋转推导 RoPE",
@@ -711,23 +758,13 @@
         "body": [
           "对输入 [B,H,T,D] 构造 [T,D/2] 频率角度。",
           "偶数与奇数通道组合后执行旋转，再恢复原始维度布局。",
-          "检查位置 0 的恒等性、旋转范数保持，以及缓存位置偏移。"
+          "检查位置 0 的恒等性、旋转范数保持，以及缓存位置偏移。",
+          "旋转保留向量的长度。如果某个位置的特征整体变大十倍，旋转后的长度也会大十倍。接下来看看，归一化会让下一层实际读到多大的数。"
         ],
         "formula": "\\|R(m)x\\|_2=\\|x\\|_2",
         "code": "import torch\n\ndef rope(x, positions, inv_freq):\n    # x: [..., T, D], D must be even\n    angle = positions[..., None] * inv_freq\n    c, s = angle.cos(), angle.sin()\n    even, odd = x[..., 0::2], x[..., 1::2]\n    out = torch.stack((even*c-odd*s, even*s+odd*c), dim=-1)\n    return out.flatten(-2)\n\nx=torch.randn(2,5,8); pos=torch.arange(5.); freq=1.0/(10000**(torch.arange(4.)/4))\ny=rope(x,pos,freq)\ntorch.testing.assert_close(x.norm(dim=-1),y.norm(dim=-1))\nprint(y.shape)",
         "codeKind": "complete",
         "codeExplanation": "此代码片段用于将本节推导落实为可执行张量运算。"
-      },
-      {
-        "id": "rope-length-scaling",
-        "title": "长度外推与缩放策略",
-        "lead": "RoPE 的外推能力取决于位置频率、训练上下文与推理时缩放策略。",
-        "body": [
-          "直接把位置索引延长到训练长度之外，会让高频通道经历未训练过的相位范围。",
-          "位置插值压缩推理位置范围，频率缩放则调整不同频段的角速度；不同策略对短程与长程注意力有不同影响。",
-          "评估长度外推要固定模型权重，比较训练长度内外的困惑度、检索准确率和位置敏感任务，而不能只观察数值稳定。"
-        ],
-        "formula": "\\theta_j'=\\alpha_j\\theta_j"
       }
     ],
     "shapes": [
@@ -890,10 +927,23 @@
       "RoPE 的相对关系来自 Q/K 旋转配合，缓存位置必须接着历史计算。",
       "历史时间、动作索引、token 位置与生成时间应分别命名和编码。"
     ],
-    "lead": "Embedding 是把离散身份映射为可学习向量的表示方法，例如把词表 ID 查成一个特征向量。位置编码则为这些向量提供序列、空间或时间身份，使相同内容出现在不同位置时能够被区分。前者回答“是什么”，后者补充“位于哪里或哪个阶段”。本章从查表开始，解释梯度共享，再建立正弦编码与 RoPE，最后连接缓存和多种时间轴。",
+    "lead": "把“红盒在蓝盒左边”中的两只盒子交换，意思就反了。若查询只能看到一组不含位置的键值，整组换序却不会改变加权和。我们需要让分数感受到相对位置。",
     "relatedLessons": [
       "kv-cache",
       "masking-autoregressive"
+    ],
+    "advancedSections": [
+      {
+        "id": "rope-length-scaling",
+        "title": "长度外推与缩放策略",
+        "lead": "RoPE 的外推能力取决于位置频率、训练上下文与推理时缩放策略。",
+        "body": [
+          "直接把位置索引延长到训练长度之外，会让高频通道经历未训练过的相位范围。",
+          "位置插值压缩推理位置范围，频率缩放则调整不同频段的角速度；不同策略对短程与长程注意力有不同影响。",
+          "评估长度外推要固定模型权重，比较训练长度内外的困惑度、检索准确率和位置敏感任务，而不能只观察数值稳定。"
+        ],
+        "formula": "\\theta_j'=\\alpha_j\\theta_j"
+      }
     ]
   },
   {
@@ -913,8 +963,7 @@
       "面试手撕"
     ],
     "prerequisites": [
-      "tensor",
-      "mlp"
+      "transformer"
     ],
     "objectives": [
       "给出 [B,T,D] 张量使用 LayerNorm(D) 时的统计维度。",
@@ -926,6 +975,7 @@
       {
         "title": "RMSNorm 的归一化尺度",
         "body": [
+          "先忽略极小的稳定项，缩放参数设为 1，偏置设为 0。对 [3,4]，均方根为 \\(\\sqrt{12.5}\\)，RMSNorm 约输出 [0.849,1.131]。LayerNorm 先减去均值 3.5，再除以标准差 0.5，得到 [−1,1]。改成 [30,40]，两种输出各自保持不变。",
           "RMSNorm 使用均方根而非中心化方差进行缩放，不减去特征均值；它适合 Transformer 中对最后特征维进行稳定缩放。",
           "归一化层不是把所有数据都变成同一个分布，而是在指定的一组元素中计算统计量，再对这组元素做变换。对 [B,T,D] 的 token 特征，LayerNorm(D) 为每个 b,t 单独使用 D 个通道；同一 Batch 里的另一条样本不会参与。若写 LayerNorm([T,D])，统计范围就同时包含时间与通道，功能、参数形状和对序列长度的要求都已改变。先给每个轴写语义，再画出一组参与均值计算的元素，公式才有确定含义。",
           "输入标准化与网络内部 Norm 也应分开：前者通常使用训练集估计并固定的均值尺度，后者根据当前激活或运行状态计算。把输入按数据集标准化，并不等于可以省掉内部归一化；反过来，内部有 LayerNorm 也不会替数据管线修正米与毫米、RGB 与 BGR 等语义问题。读源码时先找 normalized_shape、dim、keepdim，再问统计量来自哪一批数，避免仅凭类名判断行为。"
@@ -994,59 +1044,14 @@
         "lead": "LayerNorm 是对每个位置的一组特征计算均值和方差、据此标准化，再施加可学习缩放与偏移的归一化层。它不需要从其他样本估计当前统计。下面按这三个操作手算前向，再说明方差分母与稳定项。"
       },
       {
-        "title": "BatchNorm 的批次统计与运行统计",
-        "body": [
-          "BatchNorm 按通道聚合样本统计。对 [B,C,L] 的 BatchNorm1d，每个通道从 B×L 个位置估计均值方差；它会把不同样本、不同时间的数值联系起来。训练前向使用当前批次统计，默认还更新 running_mean、running_var。运行统计是影响推理的 Buffer，而非优化器通过梯度学习的参数；即使所有权重 requires_grad=False，只要模块仍在训练模式，这些状态仍可能变化。",
-          "对一个固定通道，将参与统计的 \\(N\\) 个元素记为 \\(x_1,\\ldots,x_N\\)。训练前向依次计算 \\(\\mu_B=N^{-1}\\sum_i x_i\\)、\\(v_B=N^{-1}\\sum_i(x_i-\\mu_B)^2\\)，再输出 \\(y_i=\\gamma(x_i-\\mu_B)/\\sqrt{v_B+\\epsilon}+\\beta\\)。这里的 \\(\\gamma,\\beta\\) 是该通道共享的两个参数。LayerNorm 把同一 token 的通道放在统计集合里，BatchNorm 则把同一通道的不同样本及指定位置放在一起；形式相似，计算依赖却不同。",
-          "PyTorch 中训练前向方差用有偏估计，更新 running_var 所用的批次方差采用无偏估计，两者不要混为一谈。运行平均的更新可写为 \\(\\mathrm{new}=(1-m)\\,\\mathrm{old}+m\\,\\mathrm{batch}\\)，这里的 momentum 是新统计量的权重，和优化器动量含义不同。对于只有两个元素的小批次，两种方差估计相差明显，所以手动复现 BN 时应分别对照训练输出和 Buffer 更新，而不是强行让两者使用同一分母。",
-          "默认评估模式使用已保存的 \\(\\mu_{\\rm run},v_{\\rm run}\\)，当前样本只经过固定统计量定义的仿射变换，不再影响其他样本的输出。这个选择使单样本推理成为可能，但前提是运行统计与部署输入相匹配。`track_running_stats=False` 时评估仍用当前批次统计，不能套用这一独立性结论。反向传播为何也随模式改变，会在后面的 Jacobian 推导中继续解释。"
-        ],
-        "example": {
-          "title": "一次运行均值更新",
-          "steps": [
-            "旧 running_mean=10，当前批次均值=2，momentum=0.1。",
-            "更新结果是 \\(0.9\\times10+0.1\\times2=9.2\\)；训练时当前批次仍按均值 2 归一化。",
-            "切换 eval 后将使用积累的运行统计，当前输入批次均值不会替换 9.2。"
-          ],
-          "conclusion": "训练输出统计和未来推理所用的统计是两个不同状态。"
-        },
-        "id": "4",
-        "formula": "\\begin{aligned}y_i^{\\rm train}&=\\gamma\\frac{x_i-\\mu_B}{\\sqrt{v_B+\\epsilon}}+\\beta,\\\\y_i^{\\rm eval}&=\\gamma\\frac{x_i-\\mu_{\\rm run}}{\\sqrt{v_{\\rm run}+\\epsilon}}+\\beta,\\\\\\mu_{\\rm run}^{\\rm new}&=(1-m)\\mu_{\\rm run}^{\\rm old}+m\\mu_B.\\end{aligned}",
-        "lead": "BatchNorm 是按通道汇集一个批次等位置的统计量来标准化激活的层。训练通常使用当前批次统计，并维护供评估使用的运行统计。它因此同时包含可训练仿射参数与非梯度更新的状态。"
-      },
-      {
-        "title": "LayerNorm 的 Jacobian 与不变方向",
-        "body": [
-          "对一行 \\(x\\in\\mathbb R^D\\)，记 \\(\\mathbf 1\\in\\mathbb R^D\\) 为全 1 向量，\\(P=I-\\frac{\\mathbf1\\mathbf1^\\top}{D}\\) 为去均值投影，\\(c=Px\\)，\\(v=\\frac{c^\\top c}{D}\\)，\\(r=\\sqrt{v+\\epsilon}\\)，\\(z=\\frac{c}{r}\\)。先忽略学习仿射参数。\\(P^\\top=P\\)、\\(P^2=P\\) 且 \\(P\\mathbf1=0\\)；c 的坐标和为零，因此 \\(c^\\top P=c^\\top\\)。这些关系让后面的微分可以逐步化简。",
-          "第一步，均值微分 \\(d\\mu=\\frac{\\mathbf1^\\top dx}{D}\\)，因此 \\(dc=P\\,dx\\)。第二步，对总体方差作乘积微分：\\[dv=\\frac{dc^\\top c+c^\\top dc}{D}=\\frac{2c^\\top dc}{D}=\\frac{2c^\\top dx}{D}\\]第三步，对平方根求导得到 \\(dr=\\frac{dv}{2r}=\\frac{c^\\top dx}{Dr}\\)。输入不仅进入分子 c，也通过方差进入分母 r，两条路径都需要保留。",
-          "第四步，对 \\(z=\\frac{c}{r}\\) 用乘积法则：\\(dz=\\frac{dc}{r}-\\frac{c\\,dr}{r^2}\\)。代入前面两项，得到 \\[J_N=\\frac{P}{r}-\\frac{cc^\\top}{Dr^3}=\\frac{P-zz^\\top/D}{r}\\]这里不是把样本均值和方差看成常数，而是在同一次前向对应的局部函数上求完整导数。",
-          "若实际输出 \\(y=\\gamma\\odot z+\\beta\\)，\\(\\gamma,\\beta\\in\\mathbb R^D\\)，上游梯度 \\(g=\\nabla_y\\mathcal L\\)，则先令 \\(q=\\gamma\\odot g\\)，再得到 \\[\\nabla_x\\mathcal L=\\frac{q-\\operatorname{mean}(q)\\mathbf1-z\\operatorname{mean}(q\\odot z)}{r}\\]对 [B,T,D]，均值仍只沿 D；\\(\\gamma\\)、\\(\\beta\\) 被 B×T 个位置共享，它们的梯度分别对这些位置累加 \\(g\\odot z\\) 和 g。mean 的轴和广播反向的 sum 轴必须分开。",
-          "这个矩阵说明了具体丢掉什么：\\(J\\mathbf1=0\\) 对任何 \\(\\epsilon\\) 都成立，因此共同平移严格不可见；\\(Jc=\\frac{\\epsilon}{r^3}c\\)，所以整体尺度方向在方差远大于 \\(\\epsilon\\) 时被强烈压缩。对非恒定输入，若令 \\(\\epsilon=0\\)，均值方向与中心化向量方向都是零方向，J 的秩为 \\(D-2\\)；保留 \\(\\epsilon>0\\) 后，尺度方向只近似消失。以上结论针对仿射变换前的标准化，学习到的 \\(\\gamma\\) 还会改变不同输出通道的梯度尺度。",
-          "常量行 \\(c=0\\) 时，归一化结果确实为零，但 \\(J_N=\\frac{P}{\\sqrt{\\epsilon}}\\)，沿去均值方向的扰动仍可产生较大响应。因此 \\(\\epsilon\\) 使运算有定义，并不保证每个局部增益都很小。若 \\(\\gamma\\) 的某些分量为零，还会额外删除输出方向；秩的结论应注明是否包含仿射层。",
-          "同一推导也解释前面的 BatchNorm。固定通道后，把参与统计的 \\(N=BL\\) 个元素看成一个向量，并令 \\(r=\\sqrt{v_B+\\epsilon}\\)、\\(z=(x-\\mu_B\\mathbf1)/r\\)。通道仿射系数 \\(\\gamma\\) 为标量，因此训练 Jacobian 为 \\[J_{\\rm BN,train}=\\frac{\\gamma}{r}\\left(I-\\frac{\\mathbf1\\mathbf1^\\top}{N}-\\frac{zz^\\top}{N}\\right).\\]均值与尺度项连接不同样本的位置。默认 eval 把运行统计当作输入无关的常数，得到 \\(J_{\\rm BN,eval}=\\gamma I/\\sqrt{v_{\\rm run}+\\epsilon}\\)；若未跟踪运行统计，则 eval 仍采用前一种依赖结构。",
-          "回到 LayerNorm 的单行计算，把 \\(\\mu\\)、v detach 后，前向数值仍相同，Jacobian 却变成 \\(\\frac{I}{r}\\)：共同平移也会被错误地传播。仅对所有标准化输出求和做测试不够，因为正确梯度可能恰好为零。下面直接比较整个 Jacobian，并分别测试共同平移与尺度方向；\\(\\epsilon\\) 取较大值是为了让本应很小的尺度项清晰可见。"
-        ],
-        "formula": "\\begin{aligned}dc&=P\\,dx,\\qquad dv=\\frac{2c^\\top dx}{D},\\qquad dr=\\frac{c^\\top dx}{Dr},\\\\ dz&=\\left(\\frac Pr-\\frac{cc^\\top}{Dr^3}\\right)dx,\\\\ \\nabla_x\\mathcal L&=\\frac{q-\\operatorname{mean}(q)\\mathbf1-z\\operatorname{mean}(q\\odot z)}{r},\\qquad q=\\gamma\\odot g.\\end{aligned}",
-        "focus": {
-          "kind": "易错",
-          "title": "前向相同不能证明反向正确",
-          "explanation": "把统计量当常数会删掉它们依赖输入的求导路径。均值和方差也属于计算图。",
-          "check": "用不同通道权重构造标量目标，比较手写实现和 nn.LayerNorm 的 x.grad；测试常量行与极小方差行。"
-        },
-        "code": "import torch\n\nx = torch.tensor([1., 2., 4., 7.], dtype=torch.float64)\neps = 0.2\n\ndef normalize(v):\n    centered = v - v.mean()\n    return centered / (centered.square().mean() + eps).sqrt()\n\nD = x.numel()\nc = x - x.mean()\nr = (c.square().mean() + eps).sqrt()\nz = c / r\nP = torch.eye(D, dtype=x.dtype) - torch.ones(D, D, dtype=x.dtype) / D\nmanual = (P - torch.outer(z, z) / D) / r\nactual = torch.autograd.functional.jacobian(normalize, x)\ntorch.testing.assert_close(actual, manual)\ntorch.testing.assert_close(actual @ torch.ones_like(x), torch.zeros_like(x))\ntorch.testing.assert_close(actual @ c, eps * c / r.pow(3))\nprint(\"Jacobian 最大误差:\", (actual - manual).abs().max().item())\nprint(\"尺度方向导数:\", actual @ c)\n",
-        "codeExplanation": "P 先删除共同平移方向；outer(z,z)/D 再修正输入改变归一化尺度的路径。把 eps 改为 0 后，最后一行的尺度方向导数也应接近零。该验证不含学习仿射参数，因此不会把 \\(\\gamma\\) 的作用混入标准化的几何性质。",
-        "id": "2",
-        "lead": "LayerNorm 的输入 Jacobian 描述输入每个通道的微小变化怎样影响所有输出通道。因为均值和方差也取自输入，各通道即使没有显式线性混合，导数仍相互关联。下面对这条完整依赖求导，再解释不变方向。",
-        "codeKind": "runnable"
-      },
-      {
         "id": "swiglu",
         "title": "SwiGLU 门控前馈网络",
         "lead": "SwiGLU 使用两个线性投影，其中一个分支经 SiLU 门控另一个分支。",
         "body": [
           "与 ReLU FFN 不同，SwiGLU 的门控由输入相关的连续值决定。",
           "常见形式先映射到更宽的中间维，再逐元素相乘并投影回模型宽度。",
-          "参数量比较时需要计入三组矩阵，而不是只比较隐藏层宽度。"
+          "参数量比较时需要计入三组矩阵，而不是只比较隐藏层宽度。",
+          "现在一行向量能读上下文，也能更新自己的特征。训练时整句答案都在内存里，怎样保证预测“红”时，网络还没读到“红”？"
         ],
         "formula": "\\operatorname{SwiGLU}(x)=(\\operatorname{SiLU}(xW)\\odot xV)W_2",
         "code": "import torch\nfrom torch import nn\nclass SwiGLU(nn.Module):\n def __init__(self,d,h):\n  super().__init__(); self.w=nn.Linear(d,h,bias=False); self.v=nn.Linear(d,h,bias=False); self.out=nn.Linear(h,d,bias=False)\n def forward(self,x): return self.out(torch.nn.functional.silu(self.w(x))*self.v(x))\nm=SwiGLU(32,64); x=torch.randn(4,10,32); assert m(x).shape==x.shape; print(sum(p.numel() for p in m.parameters()))",
@@ -1113,7 +1118,7 @@
       "runtime": "python",
       "starter": "def swiglu(x, w_gate, w_value, w_out):\n    # TODO: 两路投影、SiLU 门控和输出投影\n    raise NotImplementedError\n",
       "solution": "import math\ndef matmul(a,b):\n    return [[sum(a[i][k]*b[k][j] for k in range(len(b))) for j in range(len(b[0]))] for i in range(len(a))]\ndef swiglu(x,w_gate,w_value,w_out):\n    gate=matmul(x,w_gate); value=matmul(x,w_value)\n    hidden=[[ (g/(1+math.exp(-g)))*v for g,v in zip(gr,vr)] for gr,vr in zip(gate,value)]\n    return matmul(hidden,w_out)\n",
-      "tests": "out=swiglu([[1.0,0.0]],[[1.0,0.0],[0.0,1.0]],[[0.0,1.0],[1.0,0.0]],[[1.0],[1.0]])\nassert len(out)==1 and len(out[0])==1\nassert out[0][0]>0\nprint('SwiGLU forward test passed')\n",
+      "tests": "import math\nout=swiglu([[1.0,0.0]],[[1.0,0.0],[0.0,1.0]],[[0.0,1.0],[1.0,0.0]],[[1.0],[1.0]])\nassert len(out)==1 and len(out[0])==1\n# 门控与值分支的非零位置没有重叠。\nassert math.isclose(out[0][0], 0., abs_tol=1e-12)\n# 让两个通道都参与计算，再做带符号的投影。\nout = swiglu([[1., 2.]], [[1., 0.], [0., 1.]], [[0., 1.], [1., 0.]], [[1.], [-1.]])\nexpected = 2/(1+math.exp(-1)) - 2/(1+math.exp(-2))\nassert math.isclose(out[0][0], expected, rel_tol=1e-6)\nassert swiglu([[1.]], [[1.]], [[2.]], [[1.]])[0][0] > 0\nprint('SwiGLU forward test passed')\n",
       "hints": [
         "先分别计算 gate 与 value 两路线性投影。",
         "SiLU(x)=x·sigmoid(x)，再逐元素相乘。"
@@ -1233,10 +1238,58 @@
       "RMSNorm 不去均值，但并不完整保留绝对幅度。",
       "冻结参数、eval 与 no_grad 控制不同状态；BN 的运行统计需要单独检查。"
     ],
-    "lead": "归一化层是一类根据指定激活集合的统计量调整数值尺度、再可选地施加可学习变换的网络模块。LayerNorm 在一个位置的通道内统计，BatchNorm 跨样本等位置统计，RMSNorm 则使用均方根而不去均值；统计集合不同，就得到不同函数。它们常用于改善优化中的尺度问题，也会改变信息和梯度。本章先建立共同流程，再分别推导前向、反向和训练推理行为。",
+    "lead": "再看上一层残差相加后的一个位置。把它的所有通道放大十倍，下一层投影也会跟着放大吗？在同一行 [3,4] 上分别算一次 LayerNorm 和 RMSNorm，再把结果传给前馈网络。",
     "relatedLessons": [
       "dit-adaln",
       "lora"
+    ],
+    "advancedSections": [
+      {
+        "title": "BatchNorm 的批次统计与运行统计",
+        "body": [
+          "BatchNorm 按通道聚合样本统计。对 [B,C,L] 的 BatchNorm1d，每个通道从 B×L 个位置估计均值方差；它会把不同样本、不同时间的数值联系起来。训练前向使用当前批次统计，默认还更新 running_mean、running_var。运行统计是影响推理的 Buffer，而非优化器通过梯度学习的参数；即使所有权重 requires_grad=False，只要模块仍在训练模式，这些状态仍可能变化。",
+          "对一个固定通道，将参与统计的 \\(N\\) 个元素记为 \\(x_1,\\ldots,x_N\\)。训练前向依次计算 \\(\\mu_B=N^{-1}\\sum_i x_i\\)、\\(v_B=N^{-1}\\sum_i(x_i-\\mu_B)^2\\)，再输出 \\(y_i=\\gamma(x_i-\\mu_B)/\\sqrt{v_B+\\epsilon}+\\beta\\)。这里的 \\(\\gamma,\\beta\\) 是该通道共享的两个参数。LayerNorm 把同一 token 的通道放在统计集合里，BatchNorm 则把同一通道的不同样本及指定位置放在一起；形式相似，计算依赖却不同。",
+          "PyTorch 中训练前向方差用有偏估计，更新 running_var 所用的批次方差采用无偏估计，两者不要混为一谈。运行平均的更新可写为 \\(\\mathrm{new}=(1-m)\\,\\mathrm{old}+m\\,\\mathrm{batch}\\)，这里的 momentum 是新统计量的权重，和优化器动量含义不同。对于只有两个元素的小批次，两种方差估计相差明显，所以手动复现 BN 时应分别对照训练输出和 Buffer 更新，而不是强行让两者使用同一分母。",
+          "默认评估模式使用已保存的 \\(\\mu_{\\rm run},v_{\\rm run}\\)，当前样本只经过固定统计量定义的仿射变换，不再影响其他样本的输出。这个选择使单样本推理成为可能，但前提是运行统计与部署输入相匹配。`track_running_stats=False` 时评估仍用当前批次统计，不能套用这一独立性结论。反向传播为何也随模式改变，会在后面的 Jacobian 推导中继续解释。"
+        ],
+        "example": {
+          "title": "一次运行均值更新",
+          "steps": [
+            "旧 running_mean=10，当前批次均值=2，momentum=0.1。",
+            "更新结果是 \\(0.9\\times10+0.1\\times2=9.2\\)；训练时当前批次仍按均值 2 归一化。",
+            "切换 eval 后将使用积累的运行统计，当前输入批次均值不会替换 9.2。"
+          ],
+          "conclusion": "训练输出统计和未来推理所用的统计是两个不同状态。"
+        },
+        "id": "4",
+        "formula": "\\begin{aligned}y_i^{\\rm train}&=\\gamma\\frac{x_i-\\mu_B}{\\sqrt{v_B+\\epsilon}}+\\beta,\\\\y_i^{\\rm eval}&=\\gamma\\frac{x_i-\\mu_{\\rm run}}{\\sqrt{v_{\\rm run}+\\epsilon}}+\\beta,\\\\\\mu_{\\rm run}^{\\rm new}&=(1-m)\\mu_{\\rm run}^{\\rm old}+m\\mu_B.\\end{aligned}",
+        "lead": "BatchNorm 是按通道汇集一个批次等位置的统计量来标准化激活的层。训练通常使用当前批次统计，并维护供评估使用的运行统计。它因此同时包含可训练仿射参数与非梯度更新的状态。"
+      },
+      {
+        "title": "LayerNorm 的 Jacobian 与不变方向",
+        "body": [
+          "对一行 \\(x\\in\\mathbb R^D\\)，记 \\(\\mathbf 1\\in\\mathbb R^D\\) 为全 1 向量，\\(P=I-\\frac{\\mathbf1\\mathbf1^\\top}{D}\\) 为去均值投影，\\(c=Px\\)，\\(v=\\frac{c^\\top c}{D}\\)，\\(r=\\sqrt{v+\\epsilon}\\)，\\(z=\\frac{c}{r}\\)。先忽略学习仿射参数。\\(P^\\top=P\\)、\\(P^2=P\\) 且 \\(P\\mathbf1=0\\)；c 的坐标和为零，因此 \\(c^\\top P=c^\\top\\)。这些关系让后面的微分可以逐步化简。",
+          "第一步，均值微分 \\(d\\mu=\\frac{\\mathbf1^\\top dx}{D}\\)，因此 \\(dc=P\\,dx\\)。第二步，对总体方差作乘积微分：\\[dv=\\frac{dc^\\top c+c^\\top dc}{D}=\\frac{2c^\\top dc}{D}=\\frac{2c^\\top dx}{D}\\]第三步，对平方根求导得到 \\(dr=\\frac{dv}{2r}=\\frac{c^\\top dx}{Dr}\\)。输入不仅进入分子 c，也通过方差进入分母 r，两条路径都需要保留。",
+          "第四步，对 \\(z=\\frac{c}{r}\\) 用乘积法则：\\(dz=\\frac{dc}{r}-\\frac{c\\,dr}{r^2}\\)。代入前面两项，得到 \\[J_N=\\frac{P}{r}-\\frac{cc^\\top}{Dr^3}=\\frac{P-zz^\\top/D}{r}\\]这里不是把样本均值和方差看成常数，而是在同一次前向对应的局部函数上求完整导数。",
+          "若实际输出 \\(y=\\gamma\\odot z+\\beta\\)，\\(\\gamma,\\beta\\in\\mathbb R^D\\)，上游梯度 \\(g=\\nabla_y\\mathcal L\\)，则先令 \\(q=\\gamma\\odot g\\)，再得到 \\[\\nabla_x\\mathcal L=\\frac{q-\\operatorname{mean}(q)\\mathbf1-z\\operatorname{mean}(q\\odot z)}{r}\\]对 [B,T,D]，均值仍只沿 D；\\(\\gamma\\)、\\(\\beta\\) 被 B×T 个位置共享，它们的梯度分别对这些位置累加 \\(g\\odot z\\) 和 g。mean 的轴和广播反向的 sum 轴必须分开。",
+          "这个矩阵说明了具体丢掉什么：\\(J\\mathbf1=0\\) 对任何 \\(\\epsilon\\) 都成立，因此共同平移严格不可见；\\(Jc=\\frac{\\epsilon}{r^3}c\\)，所以整体尺度方向在方差远大于 \\(\\epsilon\\) 时被强烈压缩。对非恒定输入，若令 \\(\\epsilon=0\\)，均值方向与中心化向量方向都是零方向，J 的秩为 \\(D-2\\)；保留 \\(\\epsilon>0\\) 后，尺度方向只近似消失。以上结论针对仿射变换前的标准化，学习到的 \\(\\gamma\\) 还会改变不同输出通道的梯度尺度。",
+          "常量行 \\(c=0\\) 时，归一化结果确实为零，但 \\(J_N=\\frac{P}{\\sqrt{\\epsilon}}\\)，沿去均值方向的扰动仍可产生较大响应。因此 \\(\\epsilon\\) 使运算有定义，并不保证每个局部增益都很小。若 \\(\\gamma\\) 的某些分量为零，还会额外删除输出方向；秩的结论应注明是否包含仿射层。",
+          "同一推导也解释前面的 BatchNorm。固定通道后，把参与统计的 \\(N=BL\\) 个元素看成一个向量，并令 \\(r=\\sqrt{v_B+\\epsilon}\\)、\\(z=(x-\\mu_B\\mathbf1)/r\\)。通道仿射系数 \\(\\gamma\\) 为标量，因此训练 Jacobian 为 \\[J_{\\rm BN,train}=\\frac{\\gamma}{r}\\left(I-\\frac{\\mathbf1\\mathbf1^\\top}{N}-\\frac{zz^\\top}{N}\\right).\\]均值与尺度项连接不同样本的位置。默认 eval 把运行统计当作输入无关的常数，得到 \\(J_{\\rm BN,eval}=\\gamma I/\\sqrt{v_{\\rm run}+\\epsilon}\\)；若未跟踪运行统计，则 eval 仍采用前一种依赖结构。",
+          "回到 LayerNorm 的单行计算，把 \\(\\mu\\)、v detach 后，前向数值仍相同，Jacobian 却变成 \\(\\frac{I}{r}\\)：共同平移也会被错误地传播。仅对所有标准化输出求和做测试不够，因为正确梯度可能恰好为零。下面直接比较整个 Jacobian，并分别测试共同平移与尺度方向；\\(\\epsilon\\) 取较大值是为了让本应很小的尺度项清晰可见。"
+        ],
+        "formula": "\\begin{aligned}dc&=P\\,dx,\\qquad dv=\\frac{2c^\\top dx}{D},\\qquad dr=\\frac{c^\\top dx}{Dr},\\\\ dz&=\\left(\\frac Pr-\\frac{cc^\\top}{Dr^3}\\right)dx,\\\\ \\nabla_x\\mathcal L&=\\frac{q-\\operatorname{mean}(q)\\mathbf1-z\\operatorname{mean}(q\\odot z)}{r},\\qquad q=\\gamma\\odot g.\\end{aligned}",
+        "focus": {
+          "kind": "易错",
+          "title": "前向相同不能证明反向正确",
+          "explanation": "把统计量当常数会删掉它们依赖输入的求导路径。均值和方差也属于计算图。",
+          "check": "用不同通道权重构造标量目标，比较手写实现和 nn.LayerNorm 的 x.grad；测试常量行与极小方差行。"
+        },
+        "code": "import torch\n\nx = torch.tensor([1., 2., 4., 7.], dtype=torch.float64)\neps = 0.2\n\ndef normalize(v):\n    centered = v - v.mean()\n    return centered / (centered.square().mean() + eps).sqrt()\n\nD = x.numel()\nc = x - x.mean()\nr = (c.square().mean() + eps).sqrt()\nz = c / r\nP = torch.eye(D, dtype=x.dtype) - torch.ones(D, D, dtype=x.dtype) / D\nmanual = (P - torch.outer(z, z) / D) / r\nactual = torch.autograd.functional.jacobian(normalize, x)\ntorch.testing.assert_close(actual, manual)\ntorch.testing.assert_close(actual @ torch.ones_like(x), torch.zeros_like(x))\ntorch.testing.assert_close(actual @ c, eps * c / r.pow(3))\nprint(\"Jacobian 最大误差:\", (actual - manual).abs().max().item())\nprint(\"尺度方向导数:\", actual @ c)\n",
+        "codeExplanation": "P 先删除共同平移方向；outer(z,z)/D 再修正输入改变归一化尺度的路径。把 eps 改为 0 后，最后一行的尺度方向导数也应接近零。该验证不含学习仿射参数，因此不会把 \\(\\gamma\\) 的作用混入标准化的几何性质。",
+        "id": "2",
+        "lead": "LayerNorm 的输入 Jacobian 描述输入每个通道的微小变化怎样影响所有输出通道。因为均值和方差也取自输入，各通道即使没有显式线性混合，导数仍相互关联。下面对这条完整依赖求导，再解释不变方向。",
+        "codeKind": "runnable"
+      }
     ]
   },
   {
@@ -1347,58 +1400,6 @@
         "lead": "Projector 是把一类特征映射到另一接口宽度的模块，跨模态融合则进一步建立不同模态之间的计算依赖。宽度对齐只使连接可计算，不会自动让视觉特征受语言影响。下面区分映射与交互这两项工作。"
       },
       {
-        "title": "预训练目标、经典工作与表示能力",
-        "body": [
-          "先分清两个层次：ResNet、ConvNeXt、ViT、Swin 描述特征如何计算，CLIP、SigLIP、DINOv2、MAE 则主要描述怎样学习这些特征及相应的预训练权重。ResNet/ConvNeXt 通过卷积构成分层空间特征，标准 ViT 保持 Patch 网格并用全局注意力交互，Swin 用移动窗口和分层合并构造多尺度表示。架构影响空间分辨率与计算成本，不能单凭名称推断语义能力。卷积结构的详细比较见 [CNN 网络设计](#/learn/cnn-receptive-field?section=architecture-design)。",
-          "图文对比预训练通常鼓励匹配图像与文本的全局表示接近；图像描述生成训练鼓励根据视觉条件预测语言；掩码重建、检测或其他目标又强调不同信息。这些训练可产生可迁移表示，但不能推断每个中间 token 都编码了下游需要的全部状态。全局语义匹配好，不代表细粒度计数、空间关系、动作时序或物理可行性已经被充分解决。",
-          "DINOv2 的空间 Patch 特征提供一个直观例子：将高维特征的前三个主成分映射到 RGB，就能观察不同图像中局部表示的相似性。下图对每组相关图像共同计算 PCA，颜色展示的是特征坐标的变化；真正输出分割、深度或动作，还需接上相应的读出或预测模块。",
-          "提取“视觉特征”时要记录来自哪一层、是否已与语言交互、是否经过归一化与池化。纯视觉 backbone token 与已经融合文本的 VLM hidden state 可能形状相同，却包含不同条件。冻结某个骨干后，下游训练只改变可训练部分；它能选择和变换已有表征，但不能据此宣称骨干学到了新知识。下游能力应由独立验证、条件干预和闭环任务证据支持。",
-          "下面按训练信号比较少数代表工作。需要图文检索或用文本定义类别时，可以从图文对齐的表示入手；需要对每个空间位置进行预测时，应保留 Patch 或特征图，再训练、评估相应读出。用于机器人策略时，还应固定数据、动作头和训练预算比较闭环表现；图文匹配或图像分类的优势不能直接推出几何精度或任务成功率的优势。CLIP 与 SigLIP 的损失及梯度差异在 [图文对比学习](#/learn/contrastive-pretraining) 中推导。"
-        ],
-        "id": "4",
-        "lead": "视觉骨干规定特征怎样计算，预训练目标规定参数从什么监督中学习。卷积或 ViT 属于结构选择，图文匹配、重建等属于训练问题。先分清这两个层次，才能解释一个预训练表示适合什么任务。",
-        "comparison": {
-          "title": "代表预训练工作：先看监督，再看输出",
-          "columns": [
-            "工作与版本",
-            "核心训练机制",
-            "可使用的表示与典型任务"
-          ],
-          "rows": [
-            [
-              "[CLIP（2021）](https://arxiv.org/abs/2103.00020) / [SigLIP（2023）](https://arxiv.org/abs/2303.15343v4)",
-              "图文双编码器；CLIP 在候选配对间做 Softmax 对比，SigLIP 对每个图文对做 Sigmoid 二分类。它们学习跨模态匹配，不直接训练动作。",
-              "全局图文向量用于检索与文本提示分类；ViT 版本的 Patch 特征可供 VLM 连接器读取。全局匹配所用的投影向量不能直接替代整组空间 token。"
-            ],
-            [
-              "[DINOv2（2023）](https://arxiv.org/abs/2304.07193v2)",
-              "不依赖配对文本；学生对齐教师的图像级预测，并对齐被遮挡位置的教师 Patch 预测。基础自监督训练中，教师由学生参数的指数移动平均更新。",
-              "CLS 表示可用于图像分类或检索；Patch 表示可配合读出用于分割、深度估计等密集任务。基础特征本身不是深度值或分割结果。"
-            ],
-            [
-              "[MAE（2021，CVPR 2022）](https://arxiv.org/abs/2111.06377v3)",
-              "编码器只处理可见 Patch，轻量解码器结合 Mask token 重建被遮挡像素，以遮挡位置的重建误差学习表示。",
-              "迁移时使用编码器并增加任务头；完整图像编码与预训练时的稀疏输入须区分。解码器输出的像素和编码器的潜在特征具有不同含义。"
-            ],
-            [
-              "[SAM，第一代（2023）](https://arxiv.org/abs/2304.02643v1)",
-              "面向提示式分割：图像编码器、提示编码器与 Mask 解码器共同服务于掩码预测。论文使用 MAE 预训练的 ViT 初始化。",
-              "图像编码器给出空间特征；结合点、框或掩码提示可生成分割掩码，用于交互分割与标注。它不是直接完成开放词汇图文检索的双编码器。"
-            ]
-          ]
-        },
-        "figures": [
-          {
-            "src": "/assets/figures/dino-v2-patch-pca.svg",
-            "alt": "DINOv2 原论文的 Patch 特征 PCA 可视化，四组相关图像与彩色空间特征并排，相似物体部位常呈相近颜色。",
-            "caption": "每组左侧为图像，右侧为 Patch 特征的 PCA 颜色；同组相似部位常呈相近颜色，便于观察空间表示的对应关系。图源：[DINOv2 论文图 1](https://arxiv.org/html/2304.07193v2#S1.F1)。",
-            "afterParagraph": 3,
-            "width": 2925,
-            "height": 1214
-          }
-        ]
-      },
-      {
         "id": "visual-feature-interfaces",
         "title": "全局向量、Patch 与特殊 token 的读取约定",
         "lead": "全局向量汇总整幅图，Patch 序列保留多个局部位置，特殊 Token 则是按模型协议设置的专用位置。这些输出接口具有不同信息范围。选择时应先定义下游需要读取什么，而非只比较特征宽度。",
@@ -1448,26 +1449,12 @@
         "lead": "表示压缩是将较多输入自由度映射为较少或更受约束的特征。若两种任务所需区别已经被压成同一表示，只读取该表示的后层无法重新区分。下面用这个条件解释池化与特征选择的边界。"
       },
       {
-        "title": "冻结骨干与梯度边界",
-        "body": [
-          "冻结参数表示不对这些参数求更新，并不意味着任何穿过该模块的计算图都能关闭。若视觉骨干之前还有可训练输入适配器，需要梯度经过骨干传回适配器，此时整体 no_grad 会切断所需路径。若输入只是固定像素、骨干权重冻结、可训练 Projector 在其后，使用 no_grad 提取原始特征通常可以减少保存的激活；两种情况的计算依赖不同。",
-          "同时检查模块行为：外层 train() 可能改变冻结骨干里的 Dropout 或 BN 状态；“参数不更新”与“提取函数确定”是不同要求。预先缓存特征只有在视觉输入、增强、骨干状态和预处理固定时才对应同一任务。若训练使用动态裁剪、不断变化的视觉编码或依赖文本的特征，缓存旧表示会改变训练数据分布。先明确允许变化的部分，再选择冻结、缓存与梯度策略。"
-        ],
-        "focus": {
-          "kind": "常用",
-          "title": "先画出可训练模块的位置再决定 no_grad",
-          "explanation": "位于冻结模块前面的可训练适配器仍可能需要穿过它的输入梯度；后面的模块只需要固定特征。",
-          "check": "逐模块列出 requires_grad、实际 grad、train/eval 与 Buffer 变化，确认所有计划学习的部分真的收到梯度。"
-        },
-        "id": "6",
-        "lead": "冻结视觉骨干是停止更新其参数，梯度边界则决定损失还可以传回哪些上游模块。它们不是同一操作。下面沿编码器前后的可训练模块，判断哪些求导路径需要保留。"
-      },
-      {
         "title": "图文分类中的接口与梯度",
         "body": [
           "图文分类示例包含随机初始化的 patch 编码器、文本条件、Cross-Attention 和二类分类损失，用来对照 token 组织与梯度边界。它的合成标签只支持实现验证，不能评估预训练视觉语言能力。检查重点是输出类别维度、标签 dtype、冻结参数无梯度，以及 Projector、文本嵌入和融合模块是否收到有限梯度。",
           "接入真实模型后，至少做三种对照：固定图像替换相关文本、固定文本替换图像、保持有效输入但改变 Padding 或来源顺序。前两种检查条件依赖，后一种检查接口约定；输出有所变化本身不证明变化正确。再用明确划分的数据检验类别或生成指标，记录失败类型。如果语言无效，沿融合位置排查；如果细粒度信息不足，先检查分辨率、token 提取层与压缩方式，再考虑更大的下游模块。",
-          "多模态系统先为每种输入建立表示，再以明确的信息路径组合这些表示。预处理、位置身份、投影、融合与读出共同决定输出可利用什么；梯度对照只能检验路径，语义能力仍需对应任务的证据。"
+          "多模态系统先为每种输入建立表示，再以明确的信息路径组合这些表示。预处理、位置身份、投影、融合与读出共同决定输出可利用什么；梯度对照只能检验路径，语义能力仍需对应任务的证据。",
+          "回到红蓝盒。换指令能让模型指对盒子，怎样把“选中左边”变成下一步该移动的距离？这次要从操作者留下的动作学。"
         ],
         "id": "7",
         "lead": "前面建立了视觉 token、语言条件与融合模块的职责，现在需要用一个完整前向和反向验证它们确实连接。合成分类例子适合检查接口与梯度，真实能力则需要另外的数据与任务证据。两类验证回答不同问题，应保留各自的结论范围。"
@@ -1712,7 +1699,7 @@
       "纯视觉 token 与已融合语言的 hidden state 不能仅凭形状混用。",
       "冻结、no_grad、eval 与特征缓存分别控制参数、梯度、行为和输入变化。"
     ],
-    "lead": "视觉编码器是把像素转换为特征向量或空间特征序列的网络；多模态融合则让来自图像、文字或状态的表示在同一预测中相互作用。视觉语言模型（VLM）据此联合使用图像与文字信息，但具体连接方式可以不同。本章先沿像素到视觉 Token 建立数据流，再解释投影、位置与融合，最后判断压缩保留的信息和训练梯度的范围。",
+    "lead": "保持同一幅红蓝盒图像，分别输入“拿红盒”和“拿蓝盒”。如果输出始终是同一个点，怎样区分位置在池化时丢失、文本根本没接入和模型忽略指令？先跟着一个图像块走到语言模型。",
     "extraImplementations": [
       {
         "id": "visual-token-contract",
@@ -1771,7 +1758,76 @@
         }
       ],
       "takeaway": "视觉编码、跨模态对齐和动作专家是不同层次；VLA 不等于把图像和文本简单拼接后接一个 MLP。"
-    }
+    },
+    "advancedSections": [
+      {
+        "title": "预训练目标、经典工作与表示能力",
+        "body": [
+          "先分清两个层次：ResNet、ConvNeXt、ViT、Swin 描述特征如何计算，CLIP、SigLIP、DINOv2、MAE 则主要描述怎样学习这些特征及相应的预训练权重。ResNet/ConvNeXt 通过卷积构成分层空间特征，标准 ViT 保持 Patch 网格并用全局注意力交互，Swin 用移动窗口和分层合并构造多尺度表示。架构影响空间分辨率与计算成本，不能单凭名称推断语义能力。卷积结构的详细比较见 [CNN 网络设计](#/learn/cnn-receptive-field?section=architecture-design)。",
+          "图文对比预训练通常鼓励匹配图像与文本的全局表示接近；图像描述生成训练鼓励根据视觉条件预测语言；掩码重建、检测或其他目标又强调不同信息。这些训练可产生可迁移表示，但不能推断每个中间 token 都编码了下游需要的全部状态。全局语义匹配好，不代表细粒度计数、空间关系、动作时序或物理可行性已经被充分解决。",
+          "DINOv2 的空间 Patch 特征提供一个直观例子：将高维特征的前三个主成分映射到 RGB，就能观察不同图像中局部表示的相似性。下图对每组相关图像共同计算 PCA，颜色展示的是特征坐标的变化；真正输出分割、深度或动作，还需接上相应的读出或预测模块。",
+          "提取“视觉特征”时要记录来自哪一层、是否已与语言交互、是否经过归一化与池化。纯视觉 backbone token 与已经融合文本的 VLM hidden state 可能形状相同，却包含不同条件。冻结某个骨干后，下游训练只改变可训练部分；它能选择和变换已有表征，但不能据此宣称骨干学到了新知识。下游能力应由独立验证、条件干预和闭环任务证据支持。",
+          "下面按训练信号比较少数代表工作。需要图文检索或用文本定义类别时，可以从图文对齐的表示入手；需要对每个空间位置进行预测时，应保留 Patch 或特征图，再训练、评估相应读出。用于机器人策略时，还应固定数据、动作头和训练预算比较闭环表现；图文匹配或图像分类的优势不能直接推出几何精度或任务成功率的优势。CLIP 与 SigLIP 的损失及梯度差异在 [图文对比学习](#/learn/contrastive-pretraining) 中推导。"
+        ],
+        "id": "4",
+        "lead": "视觉骨干规定特征怎样计算，预训练目标规定参数从什么监督中学习。卷积或 ViT 属于结构选择，图文匹配、重建等属于训练问题。先分清这两个层次，才能解释一个预训练表示适合什么任务。",
+        "comparison": {
+          "title": "代表预训练工作：先看监督，再看输出",
+          "columns": [
+            "工作与版本",
+            "核心训练机制",
+            "可使用的表示与典型任务"
+          ],
+          "rows": [
+            [
+              "[CLIP（2021）](https://arxiv.org/abs/2103.00020) / [SigLIP（2023）](https://arxiv.org/abs/2303.15343v4)",
+              "图文双编码器；CLIP 在候选配对间做 Softmax 对比，SigLIP 对每个图文对做 Sigmoid 二分类。它们学习跨模态匹配，不直接训练动作。",
+              "全局图文向量用于检索与文本提示分类；ViT 版本的 Patch 特征可供 VLM 连接器读取。全局匹配所用的投影向量不能直接替代整组空间 token。"
+            ],
+            [
+              "[DINOv2（2023）](https://arxiv.org/abs/2304.07193v2)",
+              "不依赖配对文本；学生对齐教师的图像级预测，并对齐被遮挡位置的教师 Patch 预测。基础自监督训练中，教师由学生参数的指数移动平均更新。",
+              "CLS 表示可用于图像分类或检索；Patch 表示可配合读出用于分割、深度估计等密集任务。基础特征本身不是深度值或分割结果。"
+            ],
+            [
+              "[MAE（2021，CVPR 2022）](https://arxiv.org/abs/2111.06377v3)",
+              "编码器只处理可见 Patch，轻量解码器结合 Mask token 重建被遮挡像素，以遮挡位置的重建误差学习表示。",
+              "迁移时使用编码器并增加任务头；完整图像编码与预训练时的稀疏输入须区分。解码器输出的像素和编码器的潜在特征具有不同含义。"
+            ],
+            [
+              "[SAM，第一代（2023）](https://arxiv.org/abs/2304.02643v1)",
+              "面向提示式分割：图像编码器、提示编码器与 Mask 解码器共同服务于掩码预测。论文使用 MAE 预训练的 ViT 初始化。",
+              "图像编码器给出空间特征；结合点、框或掩码提示可生成分割掩码，用于交互分割与标注。它不是直接完成开放词汇图文检索的双编码器。"
+            ]
+          ]
+        },
+        "figures": [
+          {
+            "src": "/assets/figures/dino-v2-patch-pca.svg",
+            "alt": "DINOv2 原论文的 Patch 特征 PCA 可视化，四组相关图像与彩色空间特征并排，相似物体部位常呈相近颜色。",
+            "caption": "每组左侧为图像，右侧为 Patch 特征的 PCA 颜色；同组相似部位常呈相近颜色，便于观察空间表示的对应关系。图源：[DINOv2 论文图 1](https://arxiv.org/html/2304.07193v2#S1.F1)。",
+            "afterParagraph": 3,
+            "width": 2925,
+            "height": 1214
+          }
+        ]
+      },
+      {
+        "title": "冻结骨干与梯度边界",
+        "body": [
+          "冻结参数表示不对这些参数求更新，并不意味着任何穿过该模块的计算图都能关闭。若视觉骨干之前还有可训练输入适配器，需要梯度经过骨干传回适配器，此时整体 no_grad 会切断所需路径。若输入只是固定像素、骨干权重冻结、可训练 Projector 在其后，使用 no_grad 提取原始特征通常可以减少保存的激活；两种情况的计算依赖不同。",
+          "同时检查模块行为：外层 train() 可能改变冻结骨干里的 Dropout 或 BN 状态；“参数不更新”与“提取函数确定”是不同要求。预先缓存特征只有在视觉输入、增强、骨干状态和预处理固定时才对应同一任务。若训练使用动态裁剪、不断变化的视觉编码或依赖文本的特征，缓存旧表示会改变训练数据分布。先明确允许变化的部分，再选择冻结、缓存与梯度策略。"
+        ],
+        "focus": {
+          "kind": "常用",
+          "title": "先画出可训练模块的位置再决定 no_grad",
+          "explanation": "位于冻结模块前面的可训练适配器仍可能需要穿过它的输入梯度；后面的模块只需要固定特征。",
+          "check": "逐模块列出 requires_grad、实际 grad、train/eval 与 Buffer 变化，确认所有计划学习的部分真的收到梯度。"
+        },
+        "id": "6",
+        "lead": "冻结视觉骨干是停止更新其参数，梯度边界则决定损失还可以传回哪些上游模块。它们不是同一操作。下面沿编码器前后的可训练模块，判断哪些求导路径需要保留。"
+      }
+    ]
   },
   {
     "id": "masking-autoregressive",
@@ -1792,7 +1848,7 @@
       "面试手撕"
     ],
     "prerequisites": [
-      "attention"
+      "transformer"
     ],
     "objectives": [
       "区分分词、Embedding、Attention Mask 和 Loss Mask。",
@@ -1804,6 +1860,7 @@
       {
         "title": "分词与离散接口",
         "body": [
+          "位置从 0 开始。位置 1 的输入“拿”预测“红”，位置 2 预测“盒”，位置 3 预测 EOS。三项计入平均，预测提示词和 PAD 的位置不计分。提示词本身仍可以被后面的查询读取。",
           "Tokenizer 将文本转换为词表中的整数序列，可能使用 BPE、WordPiece、Unigram 或字节级规则。一个汉字、单词或数字不一定只占一个 token；空格、标点、大小写和特殊模板也会影响切分。训练与推理必须使用匹配的词表和配置，不能因为输入最终都是整数就任意替换。示例中的人工词表仅用于展示标签对齐，不代表真实模型的分词方法。",
           "特殊 token 定义序列起始、结束、填充或角色边界，聊天模板可能自动插入它们。手工再次添加 BOS/EOS 会造成重复，省略必要边界又可能改变生成任务。扩充词表时还要调整输入嵌入和输出词表维度，并处理新权重初始化。先打印 token 字符串、ID、有效位和标签，再进入神经网络，是定位监督问题最便宜的一步。"
         ],
@@ -1906,7 +1963,8 @@
         "body": [
           "构造两条不同长度的短序列，明确 BOS、Prompt、回答和 EOS，画出每个 logits 所预测的目标，再运行自写 Loss 与官方损失的对照。人工令正确目标 logits 很大，损失应接近零；令高分给前一个或后一个 token，损失应显著增加。测试应覆盖第一个回答、最后 EOS 与 Padding，不能只用没有边界的长随机序列。",
           "示例代码使用一个小型因果 Transformer，明确只移位一次，并断言五个有效目标；它验证的是监督构造与计算图。换成真实 tokenizer 后，应重新运行同样的可读探针，打印 decode 结果与有效目标区间。训练曲线异常低时尤其要检查目标泄漏与未移位，异常高时检查重复移位、词表/模板不匹配和空监督。先证明在学正确问题，再讨论模型容量。",
-          "自回归生成始于同一份离散接口与概率分解：文本被分成 Token，每个输出预测下一项，合法前缀定义条件，目标有效位定义监督。训练和生成访问的前缀不同，但每个位置预测谁应始终一致。"
+          "自回归生成始于同一份离散接口与概率分解：文本被分成 Token，每个输出预测下一项，合法前缀定义条件，目标有效位定义监督。训练和生成访问的前缀不同，但每个位置预测谁应始终一致。",
+          "如果把两枚图像特征放在句首，它们该互相可见吗？预测“红”时又需要读到哪些位置？下一课把图像和文字放进同一张表里。"
         ],
         "id": "7",
         "lead": "完整模型容易掩盖一个位置的偏移，短序列却可以逐项手算。将已知答案写成可控 logits，再覆盖回答边界、结束符号和 Padding，可以先验证监督问题本身，再判断网络是否学会它。"
@@ -2050,7 +2108,7 @@
       "Prompt Loss Mask 按目标归属定义，第一个回答由最后 Prompt 位置预测。",
       "Attention Mask 与 ignore_index 分别控制信息和监督，有效分母不能用补齐长度替代。"
     ],
-    "lead": "分词器（Tokenizer）把文本转换为离散 Token ID；自回归模型则按顺序，用已有前缀预测下一个 Token 的条件分布。训练使用真实前缀并行计算各位置的损失，生成时把刚得到的 Token 接回前缀继续预测。二者共同定义从文本到序列概率的接口。本章先认识这个流程，再精确对齐输入、标签、可见性与有效监督。",
+    "lead": "模型读到 [BOS, 拿, 红, 盒, EOS, PAD]。如果“拿”属于提示词，回答从“红”开始，那么负责预测“红”的是哪一行？先用手指将输入和目标错开一格，再跟着代码检查有效位置。",
     "relatedLessons": [
       "kv-cache",
       "vla-architecture"

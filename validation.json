@@ -1,9 +1,9 @@
 {
-  "checked_at": "2026-11-07T07:04:17Z",
-  "python": "3.14.7 | packaged by Anaconda, Inc. | (main, Aug 14 2026, 10:13:42) [Clang 20.1.8 ]",
+  "checked_at": "2026-12-12T07:04:18Z",
+  "python": "3.12.16 (main, Oct 26 2026, 14:08:45) [Clang 23.1.3 ]",
   "environment": "CPU; isolated process and temporary directory per executed example; unchanged previously executed sources reuse recorded results",
-  "total": 152,
-  "passed": 151,
+  "total": 189,
+  "passed": 188,
   "failed": 0,
   "environment_blocked": 1,
   "results": [
@@ -41,235 +41,31 @@
       "original_checked_at": "2026-11-06T14:33:45Z"
     },
     {
-      "lesson": "matrix-grad",
-      "case": "demo",
-      "passed": true,
-      "seconds": 1.116,
-      "output": "dW: [[-3.0666666666666664, -2.1333333333333333]] db: [-2.2333333333333334]\nfinite difference: -3.0666666668288656\n三种结果一致；参数此时尚未执行 optimizer.step()。\n",
-      "source_sha256": "8cd80ddbc73543488dd428f769874d18572319292ebf02594fd59ed4d9db1435",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "matrix-grad",
-      "case": "python",
-      "passed": true,
-      "seconds": 0.012,
-      "output": "通过：解析梯度与有限差分一致。\n",
-      "source_sha256": "f233f25dc99d46f91058c181534872f68ce1c62e288ff486cc901dab519b845b",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "matrix-grad",
-      "case": "torch",
-      "passed": true,
-      "seconds": 1.112,
-      "output": "PyTorch 测试通过：多输出维度的分母正确。\n",
-      "source_sha256": "f67e32e5b6bb7ffcc4620c6619f1f6d901f0abe7fe4eb8eed41d2b6843c4e736",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "probability",
-      "case": "demo",
-      "passed": true,
-      "seconds": 1.129,
-      "output": "cross entropy: 0.18329005823795141\ngradient: [[-0.07810263275933027, 0.05709759969229724, 0.021005033067033024], [0.03371267911622647, 0.05558281115121057, -0.08929549026743705]]\nKL(p||q): 0.19274475702175747\ntwo-mode MSE optimal point: 0.0\n",
-      "source_sha256": "5773a58ade5ef480eb45f1447114abab8996472c1d31bc4c8f466eb11302676c",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "probability",
-      "case": "python",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "103536dd4635dac3b13a73c16a52c2b5b879a2fd134e3c491a795fb5a0ed4ef6",
-      "seconds": 0.01,
-      "output": "通过：稳定性、归一化与平移不变性。\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-07T07:02:12Z"
-    },
-    {
-      "lesson": "probability",
-      "case": "torch",
-      "passed": true,
-      "seconds": 1.12,
-      "output": "PyTorch 测试通过：损失和梯度均一致。\n",
-      "source_sha256": "b823f3292dd3d3890c338916a5e43ba8dd07feac4d50f0c71ff4bada8b9fdf4c",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "losses",
+      "lesson": "linear-policy",
       "case": "demo",
       "passed": true,
       "status": "passed",
-      "source_sha256": "e1210393320514e301c3bb424d3ba8ed0e09036f9d190cafa39d5a78e12d3f0d",
-      "seconds": 1.599,
-      "output": "正确损失: 6.222222328186035 错误 Padding mean: 4.666666507720947\n有效标量数: 6 加权分母: 9.0\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T14:33:45Z"
+      "source_sha256": "55959dc613049f9db962599bb77760a4f5769618612361ac10dfc653354d0332",
+      "seconds": 1.681,
+      "output": "before 0.0 loss 0.02500000223517418 grad -0.125\nbefore 0.20000000298023224 loss 0.006250000558793545 grad -0.0625\nafter 0.30000001192092896\n"
     },
     {
-      "lesson": "losses",
-      "case": "python",
-      "passed": true,
-      "seconds": 0.014,
-      "output": "通过：加权、Padding 排除和零分母处理。\n",
-      "source_sha256": "8d6324947859dfa50035aca988010d896d3aa9dc50079d7c2e881b6ede72186c",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "losses",
-      "case": "torch",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "b96e0056fa1644d4e6d019c246afdeb2cd4503034ab42647f5f7060fee370150",
-      "seconds": 1.627,
-      "output": "PyTorch 测试通过：有效集合、值域、分母和全部预测梯度正确。\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T14:33:45Z"
-    },
-    {
-      "lesson": "autograd",
-      "case": "demo",
-      "passed": true,
-      "seconds": 1.092,
-      "output": "adapter grad norm: 0.1859733760356903\nafter detach, adapter grad: None\neval does not freeze parameters: True\n",
-      "source_sha256": "dd1eb33e86cf5050a4332bc1d9e6980f9a5dcbaaa5d39d74286fa1fdc6ed59f7",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "autograd",
-      "case": "python",
-      "passed": true,
-      "seconds": 0.01,
-      "output": "通过：冻结参数的数值仍参与其他参数的梯度。\n",
-      "source_sha256": "debd862eacfb0d829ee7ec18b49747a9effcbe99c81f3d9fbeea7da521fdb726",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "autograd",
-      "case": "torch",
-      "passed": true,
-      "seconds": 1.067,
-      "output": "PyTorch 测试通过：冻结与梯度路径均正确。\n",
-      "source_sha256": "957691aacc190d0165628044d4d0372b8707fbf441d8f2e5dbff5b144e1e3ab0",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "optimization",
-      "case": "demo",
-      "passed": true,
-      "seconds": 2.223,
-      "output": "update 1 parameter 1.898\nupdate 2 parameter 1.79652586\nupdate 3 parameter 1.69593763\nwarmup: [0.00025, 0.0005, 0.00075, 0.001, 0.001, 0.001]\nsaved optimizer state: ['exp_avg', 'exp_avg_sq', 'step']\n",
-      "source_sha256": "3134b3732e153c60ea6649fe13bd81ec3e5cef57e05d979e95cfa6e2799c175e",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "optimization",
+      "lesson": "linear-policy",
       "case": "python",
       "passed": true,
       "status": "passed",
-      "source_sha256": "73dbf7e9e1e13bde42dce6ee7e328d5212877fabde1b36c3a630d82c0db1033f",
-      "seconds": 0.01,
-      "output": "通过：矩估计、偏差修正及解耦衰减。\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-07T07:02:12Z"
+      "source_sha256": "d215312fd458a976ef9d94e826376f1e8beae4a78ee18c766ed66460425810a3",
+      "seconds": 0.013,
+      "output": ""
     },
     {
-      "lesson": "optimization",
+      "lesson": "linear-policy",
       "case": "torch",
       "passed": true,
-      "seconds": 2.125,
-      "output": "PyTorch 测试通过：冻结、覆盖和分组规则正确。\n",
-      "source_sha256": "8b4af48be8510d318c3c5214d9636c8aa5b43e44f781cdf0f05beb6cbd479573",
       "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "numerical",
-      "case": "demo",
-      "passed": true,
-      "seconds": 1.099,
-      "output": "mean: [0.4969027638435364, 1.3064509630203247, 1001.9205322265625] scale: [0.10131186991930008, 10.367620468139648, 90.66908264160156]\nbad example 首次出现非有限值\n",
-      "source_sha256": "b4db3493b47ccf9e016768658709d8ed45ba2cb2f02569f367bf30f461a81fd1",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "numerical",
-      "case": "python",
-      "passed": true,
-      "seconds": 0.011,
-      "output": "通过：总体标准差、常数维度与评估隔离。\n",
-      "source_sha256": "9c91c415565f5113bc0b82e2429a4a878e9fbef72b5cccca2be6153b1b86e719",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "numerical",
-      "case": "torch",
-      "passed": true,
-      "seconds": 1.103,
-      "output": "PyTorch 测试通过：统计量、反变换和单样本边界正确。\n",
-      "source_sha256": "65b9b03a13947bfadf8fb636b9498e423f5084dc3a6c07c4ed40753ac0b0b57c",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "generalization",
-      "case": "demo",
-      "passed": true,
-      "seconds": 1.111,
-      "output": "frame split shared episodes: [0, 1, 2, 3, 5, 6, 7]\ngroup split: [0, 1, 2, 3, 4, 5] [6, 7]\ntraining outputs identical: False\nevaluation outputs identical: True\n",
-      "source_sha256": "5bd9fb0bef7c209f42a306f271f2c5a38c717fcc01654b031a679975c00f500a",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "generalization",
-      "case": "python",
-      "passed": true,
-      "seconds": 0.01,
-      "output": "通过：轨迹互斥、顺序保持和输入完整性。\n",
-      "source_sha256": "bdb1bb3399ca0cbb105a41fa9036ddbd6a6b27da8f334908bb72fa655d5c86e1",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "generalization",
-      "case": "torch",
-      "passed": true,
-      "seconds": 1.06,
-      "output": "PyTorch 测试通过：指标加权、无梯度评估与模式恢复。\n",
-      "source_sha256": "30e87689e4ee70b57aff8e47b9fbe01b20ac7e116e2aa45f0d311636e199ded0",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
+      "source_sha256": "bca271fd22c1387af0e788b15b412e5322a2d6814bac54b7bf8547682617e7e2",
+      "seconds": 1.301,
+      "output": ""
     },
     {
       "lesson": "mlp",
@@ -305,103 +101,70 @@
       "original_checked_at": "2026-11-06T12:47:25Z"
     },
     {
-      "lesson": "activation-init",
+      "lesson": "probability",
       "case": "demo",
       "passed": true,
-      "status": "passed",
-      "source_sha256": "911d6d0c2b59fc2168671971c0dd51b845bf0af3ac0f99660a8d4eb6899915e6",
-      "seconds": 1.605,
-      "output": "ReLU derivative: [0.0, 0.0, 0.0, 1.0, 1.0]\nSiLU derivative: [-0.08810410601516962, 0.07232948812851325, 0.5, 0.9276705118714869, 1.0881041060151693]\nGELU derivative: [-0.01194564720418392, -0.08331547058768635, 0.5, 1.0833154705876864, 1.011945647204184]\nper layer (mean, second_moment, std)\ntiny: [(0.0031911151083580886, 3.215229709345511e-05, 0.004687118673413449), (1.8048202344965243e-05, 1.0320991563988847e-09, 2.657746316927415e-05), (1.0361496550781735e-07, 3.2770939527855303e-14, 1.4844149841156278e-07)]\nHe-scale: [(0.5641147831667124, 1.004759284170472, 0.8285733495491772), (0.5640063232801638, 1.0079093324207862, 0.8305457240398512), (0.5723972245545929, 1.0000897072709753, 0.820031172939846)]\n通过：三种激活导数和匹配方向的尺度关系；二阶矩保持是初始化统计近似。\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T12:47:25Z"
-    },
-    {
-      "lesson": "activation-init",
-      "case": "python",
-      "passed": true,
-      "seconds": 0.017,
-      "output": "通过：前向、零点约定与链式法则。\n",
-      "source_sha256": "4883db51e763918e46621f76b54aab823f2654a88397a1aba67d852560efb9e9",
+      "seconds": 1.129,
+      "output": "cross entropy: 0.18329005823795141\ngradient: [[-0.07810263275933027, 0.05709759969229724, 0.021005033067033024], [0.03371267911622647, 0.05558281115121057, -0.08929549026743705]]\nKL(p||q): 0.19274475702175747\ntwo-mode MSE optimal point: 0.0\n",
+      "source_sha256": "5773a58ade5ef480eb45f1447114abab8996472c1d31bc4c8f466eb11302676c",
       "status": "passed",
       "reused_unchanged_result": true,
       "original_checked_at": "2026-11-06T08:38:29Z"
     },
     {
-      "lesson": "activation-init",
-      "case": "torch",
-      "passed": true,
-      "seconds": 1.306,
-      "output": "PyTorch 测试通过：尺度、偏置及参数身份正确。\n",
-      "source_sha256": "99a33d54b666268aa0feae2fce5ba404ff6b128575814945a78ab235a8d78126",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "normalization",
-      "case": "demo",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "e736e4a4f7240a7237902c377eb442a3f412c665a6f886e476f3e67aa23403f0",
-      "seconds": 1.564,
-      "output": "通过：LN 三组梯度、RMS VJP、常量行 Jacobian、BN 两种方差和批次依赖。\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T12:47:25Z"
-    },
-    {
-      "lesson": "normalization",
+      "lesson": "probability",
       "case": "python",
       "passed": true,
-      "seconds": 0.013,
-      "output": "通过：统计维度、平移不变性、常量行和空行检查\n",
-      "source_sha256": "87b06cf63e1b12a93a45bc8666a56df69ab9080840720fd11cbf8261914edd1a",
       "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "normalization",
-      "case": "torch",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "be9df55a085b0fd9a132e9755841cfab6a558ede90ec9aab0d0c225aad85b0ec",
-      "seconds": 1.616,
-      "output": "通过：普通/小方差/常量行、三组梯度、平移方向与批次独立性\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T12:47:25Z"
-    },
-    {
-      "lesson": "residual",
-      "case": "demo",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "2efb23b83ae7f0b3b800fd5d5188788868c1f66a4995e29acf47dd158e0d853e",
-      "seconds": 3.363,
-      "output": "depth scale model | input_VJP first_W_grad last_W_grad feature_RMS | MSE_before MSE_after first_W_update\n2 one plain | 0.66455 1.756 1.1304 0.39814 0.42408 0.058482 1.6667\n2 one residual | 1.2747 2.3979 1.8091 1.0055 1.0948 0.081335 1.6896\n2 sqrt_depth plain | 0.35391 0.94442 0.60326 0.21527 0.33363 0.071423 1.9816\n2 sqrt_depth residual | 1.093 1.5066 1.1886 0.86081 0.86609 0.084204 1.8502\n8 one plain | 0.47787 1.3845 0.75651 0.23932 0.35496 0.094031 1.0573\n8 one residual | 3.8003 6.112 2.5257 2.0821 5.4117 0.13771 0.88917\n8 sqrt_depth plain | 0.0002397 0.00064684 0.00036795 0.00011612 0.3033 0.22732 2.275\n8 sqrt_depth residual | 1.359 0.86029 0.62913 0.90279 1.0876 0.069568 1.5968\n24 one plain | 0.28351 0.7618 0.26987 0.11802 0.32091 0.13677 1.1285\n24 one residual | 10.466 16.455 3.9922 3.5822 15.01 0.12863 0.34613\n24 sqrt_depth plain | 2.2231e-17 4.8439e-17 2.5989e-17 1.0979e-17 0.30331 0.29903 4.7409e-10\n24 sqrt_depth residual | 1.2639 0.48068 0.35048 0.86043 0.97801 0.050977 1.2518\n通过：配对初值、有限训练、抵消反例和 2^12 梯度放大；表内数值仅适用于这个合成实验。\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T12:47:25Z"
-    },
-    {
-      "lesson": "residual",
-      "case": "python",
-      "passed": true,
+      "source_sha256": "103536dd4635dac3b13a73c16a52c2b5b879a2fd134e3c491a795fb5a0ed4ef6",
       "seconds": 0.01,
-      "output": "通过：残差导数、恒等路径和可能的梯度抵消\n",
-      "source_sha256": "4189a6bb546d779986c880e021baefc36258ba397b0ad71d5d034dec2345d819",
+      "output": "通过：稳定性、归一化与平移不变性。\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-07T07:02:12Z"
+    },
+    {
+      "lesson": "probability",
+      "case": "torch",
+      "passed": true,
+      "seconds": 1.12,
+      "output": "PyTorch 测试通过：损失和梯度均一致。\n",
+      "source_sha256": "b823f3292dd3d3890c338916a5e43ba8dd07feac4d50f0c71ff4bada8b9fdf4c",
       "status": "passed",
       "reused_unchanged_result": true,
       "original_checked_at": "2026-11-06T08:38:29Z"
     },
     {
-      "lesson": "residual",
+      "lesson": "vision-preprocessing",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "1708c4d401540488f98459b3d8b42884e6e5fdd85548355c6844280bf7afe949",
+      "seconds": 1.542,
+      "output": "变换后关键点: [[0.16699999570846558, 2.200000047683716], [5.5, 5.0], [10.833000183105469, 7.800000190734863]]\n多视角: (3, 3, 12, 12) 有效位: [True, True, False]\n像素合同、几何回映与相机顺序检查通过\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T10:52:07Z"
+    },
+    {
+      "lesson": "vision-preprocessing",
+      "case": "python",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "d33b1d111ec9fac0adcc5f67c32111f257176a62908abec6318725da38263f0e",
+      "seconds": 0.012,
+      "output": "通过：补边、半像素、恒等变换和整数尺寸\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T09:23:15Z"
+    },
+    {
+      "lesson": "vision-preprocessing",
       "case": "torch",
       "passed": true,
       "status": "passed",
-      "source_sha256": "3c55530d49b60c75875e0f0c3dfb47b4494ba2fa19644aadd4a736b552da6111",
-      "seconds": 1.537,
-      "output": "通过：两种结构、非原地操作与恒等梯度\n通过：非零分支的 Pre-Norm / Post-Norm 完整 Jacobian\n",
+      "source_sha256": "638b5e54f2b960154ab52327a44414cc26c75fa069f58c51c4f1cb8870d6e843",
+      "seconds": 1.51,
+      "output": "通过：RGB、补边、半像素插值、关键点几何、梯度和输入合同\n",
       "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T12:47:25Z"
+      "original_checked_at": "2026-11-06T09:27:59Z"
     },
     {
       "lesson": "cnn-receptive-field",
@@ -470,37 +233,13 @@
       "original_checked_at": "2026-11-06T08:38:29Z"
     },
     {
-      "lesson": "embeddings",
-      "case": "demo",
+      "lesson": "attention",
+      "case": "implementation:gqa-reference",
       "passed": true,
-      "seconds": 1.607,
-      "output": "token / 时间条件: torch.Size([2, 4, 8]) torch.Size([2, 1, 8])\nRoPE 范数与相对位置检查通过\n",
-      "source_sha256": "0b3fe0f0b28271e2d8abb6fd92f4134ee11693a3f8fd271c9cc12b49195bc2a1",
       "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "embeddings",
-      "case": "python",
-      "passed": true,
-      "seconds": 0.013,
-      "output": "通过：旋转方向、范数与相对位置性质\n",
-      "source_sha256": "d1c8a1cdce2faa6b2e81a2db565da71917551ad9678348c3ff04a943575d4f33",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "embeddings",
-      "case": "torch",
-      "passed": true,
-      "seconds": 1.586,
-      "output": "通过：零位置、范数、批量形状与反向传播\n",
-      "source_sha256": "278d82f63fc16522942f6d4b6a0686bad07a4879c64acef91cbbebd3de2cf1e5",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
+      "source_sha256": "f70934833c2c58482088d7c3e5ac833bf1bdea72823f70e80b51f3a9d59becc5",
+      "seconds": 1.448,
+      "output": "GQA output: torch.Size([2, 8, 5, 16])\n"
     },
     {
       "lesson": "transformer",
@@ -536,37 +275,85 @@
       "original_checked_at": "2026-11-06T08:38:29Z"
     },
     {
-      "lesson": "vision-preprocessing",
+      "lesson": "rope",
       "case": "demo",
       "passed": true,
       "status": "passed",
-      "source_sha256": "1708c4d401540488f98459b3d8b42884e6e5fdd85548355c6844280bf7afe949",
-      "seconds": 1.542,
-      "output": "变换后关键点: [[0.16699999570846558, 2.200000047683716], [5.5, 5.0], [10.833000183105469, 7.800000190734863]]\n多视角: (3, 3, 12, 12) 有效位: [True, True, False]\n像素合同、几何回映与相机顺序检查通过\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T10:52:07Z"
+      "source_sha256": "0b3fe0f0b28271e2d8abb6fd92f4134ee11693a3f8fd271c9cc12b49195bc2a1",
+      "seconds": 1.319,
+      "output": "token / 时间条件: torch.Size([2, 4, 8]) torch.Size([2, 1, 8])\nRoPE 范数与相对位置检查通过\n"
     },
     {
-      "lesson": "vision-preprocessing",
+      "lesson": "rope",
       "case": "python",
       "passed": true,
       "status": "passed",
-      "source_sha256": "d33b1d111ec9fac0adcc5f67c32111f257176a62908abec6318725da38263f0e",
+      "source_sha256": "d1c8a1cdce2faa6b2e81a2db565da71917551ad9678348c3ff04a943575d4f33",
       "seconds": 0.012,
-      "output": "通过：补边、半像素、恒等变换和整数尺寸\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T09:23:15Z"
+      "output": "通过：旋转方向、范数与相对位置性质\n"
     },
     {
-      "lesson": "vision-preprocessing",
+      "lesson": "rope",
       "case": "torch",
       "passed": true,
       "status": "passed",
-      "source_sha256": "638b5e54f2b960154ab52327a44414cc26c75fa069f58c51c4f1cb8870d6e843",
-      "seconds": 1.51,
-      "output": "通过：RGB、补边、半像素插值、关键点几何、梯度和输入合同\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T09:27:59Z"
+      "source_sha256": "278d82f63fc16522942f6d4b6a0686bad07a4879c64acef91cbbebd3de2cf1e5",
+      "seconds": 1.349,
+      "output": "通过：零位置、范数、批量形状与反向传播\n"
+    },
+    {
+      "lesson": "norm-ffn",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "e736e4a4f7240a7237902c377eb442a3f412c665a6f886e476f3e67aa23403f0",
+      "seconds": 1.368,
+      "output": "通过：LN 三组梯度、RMS VJP、常量行 Jacobian、BN 两种方差和批次依赖。\n"
+    },
+    {
+      "lesson": "norm-ffn",
+      "case": "python",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "b5aec08d1cfc540096c365169bc9d689a398ba6c90f752b3a403ad8d7e39597d",
+      "seconds": 0.013,
+      "output": "SwiGLU forward test passed\n"
+    },
+    {
+      "lesson": "norm-ffn",
+      "case": "torch",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "49ee1a4b5bd3f1a0492cac0792ab021c70b4fcb22e7b2670741ebc50211baa27",
+      "seconds": 1.255,
+      "output": "RMSNorm forward/backward passed\n"
+    },
+    {
+      "lesson": "masking-autoregressive",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "d669563fb823e9b3682216753ba6e7683d7083dcf1c16d92df8fb30c9b28bcf5",
+      "seconds": 1.647,
+      "output": "移位后目标: [[-100, -100, 4, 5, 6], [-100, -100, 8, 6, -100]]\n有效目标数: 5 loss: 2.2802\nprompt / EOS / Padding 与移位检查通过\n"
+    },
+    {
+      "lesson": "masking-autoregressive",
+      "case": "python",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "e3999dc09864aa9d178b389da88a6a94f126526289c144b64d960601e2fcb57e",
+      "seconds": 0.014,
+      "output": "通过：首个回答、EOS/PAD 同 ID 与错位边界\n"
+    },
+    {
+      "lesson": "masking-autoregressive",
+      "case": "torch",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "c37046a531a05843d186129e026b19b893ba8861eda22e3d6fc88a0ce3831360",
+      "seconds": 1.261,
+      "output": "通过：标签移位、有效分母与被忽略位置的梯度\n"
     },
     {
       "lesson": "multimodal",
@@ -613,270 +400,31 @@
       "original_checked_at": "2026-11-06T16:27:09Z"
     },
     {
-      "lesson": "contrastive-pretraining",
-      "case": "demo",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "3abe10c72a48d46518e76b7547703ceae4875197e6100710fb3b2956ba4f58fb",
-      "seconds": 1.584,
-      "output": "匹配 / 错配 CLIP loss: 0.0561 5.2956\n成对 Sigmoid loss: 0.6362\n配对、单位化与梯度检查通过\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T09:23:15Z"
-    },
-    {
-      "lesson": "contrastive-pretraining",
-      "case": "python",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "4247164b2841b87162db80ba09c42613a922c859a74d3f390ca4ead5b8e3925b",
-      "seconds": 0.012,
-      "output": "通过：双向目标、非对称矩阵与稳定归约\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T09:23:15Z"
-    },
-    {
-      "lesson": "contrastive-pretraining",
-      "case": "torch",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "a614a5b0d0e973bd60de819126a0b4eca39b6615041e85e01382a72601f65e3a",
-      "seconds": 1.732,
-      "output": "通过：单位化、配对顺序、非对称双向目标和梯度\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T09:27:59Z"
-    },
-    {
-      "lesson": "tokenizer-autoregressive",
-      "case": "demo",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "d669563fb823e9b3682216753ba6e7683d7083dcf1c16d92df8fb30c9b28bcf5",
-      "seconds": 1.546,
-      "output": "移位后目标: [[-100, -100, 4, 5, 6], [-100, -100, 8, 6, -100]]\n有效目标数: 5 loss: 2.2802\nprompt / EOS / Padding 与移位检查通过\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T09:23:15Z"
-    },
-    {
-      "lesson": "tokenizer-autoregressive",
-      "case": "python",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "e3999dc09864aa9d178b389da88a6a94f126526289c144b64d960601e2fcb57e",
-      "seconds": 0.011,
-      "output": "通过：首个回答、EOS/PAD 同 ID 与错位边界\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T09:23:15Z"
-    },
-    {
-      "lesson": "tokenizer-autoregressive",
-      "case": "torch",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "c37046a531a05843d186129e026b19b893ba8861eda22e3d6fc88a0ce3831360",
-      "seconds": 1.565,
-      "output": "通过：标签移位、有效分母与被忽略位置的梯度\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T09:23:15Z"
-    },
-    {
-      "lesson": "conditioning-fusion",
-      "case": "demo",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "fa0b7ba550fe429ad4a8c6af459a259a26ae2d74d2c65f10a864f0c6d5aac5db",
-      "seconds": 1.667,
-      "output": "初始恒等与门控梯度正确\n条件只影响相应样本，打开分支后梯度能够回到条件\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T09:23:15Z"
-    },
-    {
-      "lesson": "conditioning-fusion",
-      "case": "python",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "58c2bb83037391297c91bc0b2a06d1b1297c242fb3eee6b278eb1bc2e4af9b53",
-      "seconds": 0.011,
-      "output": "通过：逐通道调制、样本隔离和不修改输入\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T09:23:15Z"
-    },
-    {
-      "lesson": "conditioning-fusion",
-      "case": "torch",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "6ee698f56ab9b66cb79259d266678a817e8fea7287055e505dbcac728fba283a",
-      "seconds": 1.667,
-      "output": "通过：零调制、广播隔离与条件梯度\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T09:23:15Z"
-    },
-    {
-      "lesson": "kv-cache-inference",
+      "lesson": "kv-cache",
       "case": "demo",
       "passed": true,
       "status": "passed",
       "source_sha256": "eb267d32c87c4f30ba160fa0bfdb05f98313906f06e8c763e310ff6a0b0654fe",
-      "seconds": 1.734,
-      "output": "增量 Mask: [[True, True, True, True, False], [True, True, True, True, True]]\n完整与分块一致；改变前缀后旧缓存失效\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T09:23:15Z"
+      "seconds": 1.168,
+      "output": "增量 Mask: [[True, True, True, True, False], [True, True, True, True, True]]\n完整与分块一致；改变前缀后旧缓存失效\n"
     },
     {
-      "lesson": "kv-cache-inference",
+      "lesson": "kv-cache",
       "case": "python",
       "passed": true,
       "status": "passed",
       "source_sha256": "1d92bad57f7bd93311afd78d3d52323743ab335e24f0fc146a48305636cc2676",
-      "seconds": 0.014,
-      "output": "通过：历史偏移、分块和单 token Decode\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T09:23:15Z"
+      "seconds": 0.013,
+      "output": "通过：历史偏移、分块和单 token Decode\n"
     },
     {
-      "lesson": "kv-cache-inference",
+      "lesson": "kv-cache",
       "case": "torch",
       "passed": true,
       "status": "passed",
       "source_sha256": "9601440b33a803718730a1fdf47de3a45a6807870b7dabb0971ba8a59986abf2",
-      "seconds": 1.723,
-      "output": "通过：缓存追加、非方形因果性、位置检查与完整前向一致性\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T09:23:15Z"
-    },
-    {
-      "lesson": "latent-variable-models",
-      "case": "demo",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "15d53d2580d65615b228cfa739cee5b524078ce74963afc3000527d8b61ea364",
-      "seconds": 2.248,
-      "output": "ELBO gaps: [1.3640921133162367, 0.24109261871216658, 0.7432098041378068, 0.012998217488306207, 0.20371021479907253]\npathwise gradients equal the analytic expectation gradients\nencoder max mean/log-variance error: 1.1102230246251565e-16 4.489439930921435e-10\npassed: ELBO identity, pathwise gradients and exact-posterior recovery\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T12:47:25Z"
-    },
-    {
-      "lesson": "latent-variable-models",
-      "case": "python",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "7b07af1be16ff381921c78608b3461e942ea552c4b9a69b866664f6c9f5816b4",
-      "seconds": 0.011,
-      "output": "passed: event-axis sum, log-variance convention and invalid inputs\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T12:47:25Z"
-    },
-    {
-      "lesson": "latent-variable-models",
-      "case": "torch",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "5a8a08aa7f621eb2e055ec4d3b89b01831aa9d6cc0db0af5b69115c45ba549bb",
-      "seconds": 1.531,
-      "output": "passed: distribution reference, axis counterexample and gradcheck\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T12:47:25Z"
-    },
-    {
-      "lesson": "diffusion",
-      "case": "demo",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "66df77732f567e7fe69f9092c7304349fdb90abba1b3e710fc37f7224a545bba",
-      "seconds": 3.6,
-      "output": "{\n  \"probe\": {\n    \"before_mse\": 1.0112420320510864,\n    \"after_mse\": 0.22394923865795135,\n    \"oracle_target_mse\": 0.2107618898153305,\n    \"learned_to_oracle_mse\": 0.01195435132831335\n  },\n  \"generated_shape\": [\n    1024,\n    2\n  ],\n  \"terminal_alpha_bar\": 0.0009939600713551044\n}\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T15:47:51Z"
-    },
-    {
-      "lesson": "diffusion",
-      "case": "python",
-      "passed": true,
-      "seconds": 0.013,
-      "output": "加噪公式及两个端点检查通过。\n",
-      "source_sha256": "f250fe1e2f870e9338e9d1f4554a901daad7443dfa4a66bf764266f3f3ef4283",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "diffusion",
-      "case": "torch",
-      "passed": true,
-      "seconds": 1.593,
-      "output": "DDPM 后验方差和最后一步检查通过。\n",
-      "reviewed_nonzero_noise": true,
-      "source_sha256": "a7ba37b95f33689477994dc074cb31239ea285960ca50c42f747374df1cf7bec",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "score-sde",
-      "case": "demo",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "be763a3adf80417b8a4c93423dbb6f5b35e57dd12178806720d9d44f23317ec2",
-      "seconds": 1.559,
-      "output": "{\n  \"torch\": \"2.15.0+cpu\",\n  \"device\": \"cpu\",\n  \"dtype\": \"float64\",\n  \"means\": [\n    [\n      [\n        -1.6,\n        -0.6\n      ],\n      [\n        1.6,\n        0.6\n      ]\n    ],\n    [\n      [\n        -0.6,\n        1.6\n      ],\n      [\n        0.6,\n        -1.6\n      ]\n    ]\n  ],\n  \"weights\": [\n    [\n      0.35,\n      0.65\n    ],\n    [\n      0.65,\n      0.35\n    ]\n  ],\n  \"data_std\": 0.28,\n  \"checks\": [\n    {\n      \"path\": \"linear\",\n      \"score_max_error\": 4.440892098500626e-16,\n      \"continuity_max_error\": 1.1102230246251565e-16\n    },\n    {\n      \"path\": \"vp\",\n      \"score_max_error\": 4.440892098500626e-16,\n      \"continuity_max_error\": 5.551115123125783e-17,\n      \"forward_fp_max_error\": 2.220446049250313e-16\n    }\n  ],\n  \"endpoints_equal\": true,\n  \"middle_paths_differ\": true,\n  \"limits\": [\n    \"Analytic identity checks, not trained generation results.\",\n    \"The VP interpolation gives SDE marginals, not Brownian trajectories.\",\n    \"Score-to-output division is only used at interior times.\"\n  ]\n}\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T15:47:51Z"
-    },
-    {
-      "lesson": "score-sde",
-      "case": "python",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "478b6db4944fb7c231d9e4ac7fe2ce83cae294a27c5f52657b92f65d58b945a1",
-      "seconds": 0.012,
-      "output": "passed: reverse clock, different score coefficients and sqrt(h) noise\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T12:47:25Z"
-    },
-    {
-      "lesson": "score-sde",
-      "case": "torch",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "d1a05778c3fad454534ed0142f652307b82bef24c8f7260a60d3ca2f5be98580",
-      "seconds": 1.522,
-      "output": "passed: non-square dimensions, parameter conversion, loss weights and gradients\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T12:47:25Z"
-    },
-    {
-      "lesson": "flow-matching",
-      "case": "demo",
-      "passed": true,
-      "seconds": 2.437,
-      "output": "last velocity MSE: 0.22158\ncondition: [-0.800000011920929, 0.0, 0.800000011920929]\ngenerated actions: [[-1.5998709201812744, 0.7220462560653687], [-0.1703949272632599, -0.029566440731287003], [1.5949393510818481, -0.8162919282913208]]\nshape: (3, 2)\n",
-      "source_sha256": "38a8652bf96e455429ee87c2fcaf00692ee894714d5c210e33d5d0776c26d2db",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "flow-matching",
-      "case": "python",
-      "passed": true,
-      "seconds": 0.016,
-      "output": "常速度、状态相关速度和时间相关速度检查通过。\n",
-      "source_sha256": "a5a7eeecf3009727392f9f83f645090c344f4e606463e7b7bd1df1652f06e978",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "flow-matching",
-      "case": "torch",
-      "passed": true,
-      "seconds": 1.524,
-      "output": "Flow Matching 路径、时间广播和速度符号检查通过。\n",
-      "reviewed_nonzero_noise": true,
-      "source_sha256": "b133b48e69f82149d87fccadf0ebbf84139b0f01c6e0dd3b9a867beb1a07d519",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
+      "seconds": 1.203,
+      "output": "通过：缓存追加、非方形因果性、位置检查与完整前向一致性\n"
     },
     {
       "lesson": "behavior-cloning",
@@ -945,70 +493,126 @@
       "original_checked_at": "2026-11-06T14:33:45Z"
     },
     {
-      "lesson": "action-chunk",
+      "lesson": "action-chunking",
       "case": "demo",
       "passed": true,
       "status": "passed",
       "source_sha256": "9dee6066ecdb0dd83e850ca95fec2343a5990c4fd0d8f68f45092ed6e286a801",
-      "seconds": 1.039,
-      "output": "history: [[[0.0, 0.0], [0.0, 0.0], [0.0, 100.0]], [[4.0, 104.0], [5.0, 105.0], [6.0, 106.0]]]\ntarget: [[0.0, 10.0, 20.0, 30.0], [60.0, 70.0, 0.0, 0.0]]\ntarget mask: [[True, True, True, True], [True, True, False, False]]\nexecute first steps: [[0.0, 10.0], [60.0, 70.0]]\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T14:33:45Z"
+      "seconds": 1.219,
+      "output": "history: [[[0.0, 0.0], [0.0, 0.0], [0.0, 100.0]], [[4.0, 104.0], [5.0, 105.0], [6.0, 106.0]]]\ntarget: [[0.0, 10.0, 20.0, 30.0], [60.0, 70.0, 0.0, 0.0]]\ntarget mask: [[True, True, True, True], [True, True, False, False]]\nexecute first steps: [[0.0, 10.0], [60.0, 70.0]]\n"
     },
     {
-      "lesson": "action-chunk",
+      "lesson": "action-chunking",
       "case": "python",
       "passed": true,
-      "seconds": 0.011,
-      "output": "窗口边界与当前动作对齐检查通过。\n",
-      "source_sha256": "97913d11d20a6ac22ce2cb5eec97b5765729722f781b05fab60c34783b112cfa",
       "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
+      "source_sha256": "97913d11d20a6ac22ce2cb5eec97b5765729722f781b05fab60c34783b112cfa",
+      "seconds": 0.013,
+      "output": "窗口边界与当前动作对齐检查通过。\n"
     },
     {
-      "lesson": "action-chunk",
+      "lesson": "action-chunking",
       "case": "torch",
       "passed": true,
-      "seconds": 1.538,
-      "output": "向量化 Action Chunk 检查通过。\n",
-      "source_sha256": "8933b613b32c9ef9ed6e3ec4f45dc99773b867053828265c2927d4a2efae32ef",
+      "status": "passed",
+      "source_sha256": "422933881beaab683c847b578c2ab8e82d63addded3fc7b31a5caea777f0592f",
+      "seconds": 1.318,
+      "output": "向量化 Action Chunk 检查通过。\n"
+    },
+    {
+      "lesson": "flow-matching",
+      "case": "demo",
+      "passed": true,
+      "seconds": 2.437,
+      "output": "last velocity MSE: 0.22158\ncondition: [-0.800000011920929, 0.0, 0.800000011920929]\ngenerated actions: [[-1.5998709201812744, 0.7220462560653687], [-0.1703949272632599, -0.029566440731287003], [1.5949393510818481, -0.8162919282913208]]\nshape: (3, 2)\n",
+      "source_sha256": "38a8652bf96e455429ee87c2fcaf00692ee894714d5c210e33d5d0776c26d2db",
       "status": "passed",
       "reused_unchanged_result": true,
       "original_checked_at": "2026-11-06T08:38:29Z"
     },
     {
-      "lesson": "partial-observability",
+      "lesson": "flow-matching",
+      "case": "python",
+      "passed": true,
+      "seconds": 0.016,
+      "output": "常速度、状态相关速度和时间相关速度检查通过。\n",
+      "source_sha256": "a5a7eeecf3009727392f9f83f645090c344f4e606463e7b7bd1df1652f06e978",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "flow-matching",
+      "case": "torch",
+      "passed": true,
+      "seconds": 1.524,
+      "output": "Flow Matching 路径、时间广播和速度符号检查通过。\n",
+      "reviewed_nonzero_noise": true,
+      "source_sha256": "b133b48e69f82149d87fccadf0ebbf84139b0f01c6e0dd3b9a867beb1a07d519",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "diffusion",
       "case": "demo",
       "passed": true,
       "status": "passed",
-      "source_sha256": "aa5ba377b8e2fef13f771aaf0294bdb3a94d30ce4288b8257e9160aa2fde0eb5",
-      "seconds": 1.066,
-      "output": "current-only/history MSE: 1.0 2.7317390331188553e-30\nhidden shape: (1, 1, 4)\ncross-episode contamination: 0.2093571424484253\ndetach retains values; reset clears episode memory\n",
+      "source_sha256": "66df77732f567e7fe69f9092c7304349fdb90abba1b3e710fc37f7224a545bba",
+      "seconds": 3.6,
+      "output": "{\n  \"probe\": {\n    \"before_mse\": 1.0112420320510864,\n    \"after_mse\": 0.22394923865795135,\n    \"oracle_target_mse\": 0.2107618898153305,\n    \"learned_to_oracle_mse\": 0.01195435132831335\n  },\n  \"generated_shape\": [\n    1024,\n    2\n  ],\n  \"terminal_alpha_bar\": 0.0009939600713551044\n}\n",
       "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T09:23:15Z"
+      "original_checked_at": "2026-11-06T15:47:51Z"
     },
     {
-      "lesson": "partial-observability",
+      "lesson": "diffusion",
+      "case": "python",
+      "passed": true,
+      "seconds": 0.013,
+      "output": "加噪公式及两个端点检查通过。\n",
+      "source_sha256": "f250fe1e2f870e9338e9d1f4554a901daad7443dfa4a66bf764266f3f3ef4283",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "diffusion",
+      "case": "torch",
+      "passed": true,
+      "seconds": 1.593,
+      "output": "DDPM 后验方差和最后一步检查通过。\n",
+      "reviewed_nonzero_noise": true,
+      "source_sha256": "a7ba37b95f33689477994dc074cb31239ea285960ca50c42f747374df1cf7bec",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "vae",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "15d53d2580d65615b228cfa739cee5b524078ce74963afc3000527d8b61ea364",
+      "seconds": 2.371,
+      "output": "ELBO gaps: [1.3640921133162367, 0.24109261871216658, 0.7432098041378068, 0.012998217488306207, 0.20371021479907253]\npathwise gradients equal the analytic expectation gradients\nencoder max mean/log-variance error: 1.1102230246251565e-16 4.489439930921435e-10\npassed: ELBO identity, pathwise gradients and exact-posterior recovery\n"
+    },
+    {
+      "lesson": "vae",
       "case": "python",
       "passed": true,
       "status": "passed",
-      "source_sha256": "79e10a67847c6315125e4f7dc567701af992871d5bfa44186c3d06ba6db6480a",
-      "seconds": 0.011,
-      "output": "因果性、回合边界和真实时间间隔检查通过。\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T09:23:15Z"
+      "source_sha256": "7b07af1be16ff381921c78608b3461e942ea552c4b9a69b866664f6c9f5816b4",
+      "seconds": 0.013,
+      "output": "passed: event-axis sum, log-variance convention and invalid inputs\n"
     },
     {
-      "lesson": "partial-observability",
+      "lesson": "vae",
       "case": "torch",
       "passed": true,
       "status": "passed",
-      "source_sha256": "606064d0e63b52b8faefda7438c02f1eb400dc033ef69fc43b0f7656f1de8419",
-      "seconds": 1.633,
-      "output": "按环境 reset 与截断 BPTT 的梯度检查通过。\n",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T09:23:15Z"
+      "source_sha256": "5a8a08aa7f621eb2e055ec4d3b89b01831aa9d6cc0db0af5b69115c45ba549bb",
+      "seconds": 1.642,
+      "output": "passed: distribution reference, axis counterexample and gradcheck\n"
     },
     {
       "lesson": "generative-policy",
@@ -1077,37 +681,91 @@
       "original_checked_at": "2026-11-06T15:47:51Z"
     },
     {
-      "lesson": "finetuning",
+      "lesson": "score-sde",
       "case": "demo",
       "passed": true,
-      "seconds": 2.127,
-      "output": "first A/B grad norms: 0.0 0.0861847922205925\ntrainable parameters: 14\nfrozen weight unchanged; merge check passed\n",
-      "source_sha256": "5e585c1d259f80834907a9d751e08b030c8e044f5fad9d1460fe2780b1f19a30",
       "status": "passed",
+      "source_sha256": "be763a3adf80417b8a4c93423dbb6f5b35e57dd12178806720d9d44f23317ec2",
+      "seconds": 1.559,
+      "output": "{\n  \"torch\": \"2.15.0+cpu\",\n  \"device\": \"cpu\",\n  \"dtype\": \"float64\",\n  \"means\": [\n    [\n      [\n        -1.6,\n        -0.6\n      ],\n      [\n        1.6,\n        0.6\n      ]\n    ],\n    [\n      [\n        -0.6,\n        1.6\n      ],\n      [\n        0.6,\n        -1.6\n      ]\n    ]\n  ],\n  \"weights\": [\n    [\n      0.35,\n      0.65\n    ],\n    [\n      0.65,\n      0.35\n    ]\n  ],\n  \"data_std\": 0.28,\n  \"checks\": [\n    {\n      \"path\": \"linear\",\n      \"score_max_error\": 4.440892098500626e-16,\n      \"continuity_max_error\": 1.1102230246251565e-16\n    },\n    {\n      \"path\": \"vp\",\n      \"score_max_error\": 4.440892098500626e-16,\n      \"continuity_max_error\": 5.551115123125783e-17,\n      \"forward_fp_max_error\": 2.220446049250313e-16\n    }\n  ],\n  \"endpoints_equal\": true,\n  \"middle_paths_differ\": true,\n  \"limits\": [\n    \"Analytic identity checks, not trained generation results.\",\n    \"The VP interpolation gives SDE marginals, not Brownian trajectories.\",\n    \"Score-to-output division is only used at interior times.\"\n  ]\n}\n",
       "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
+      "original_checked_at": "2026-11-06T15:47:51Z"
     },
     {
-      "lesson": "finetuning",
+      "lesson": "score-sde",
       "case": "python",
       "passed": true,
-      "seconds": 0.01,
-      "output": "参数量检查通过：较大的 rank 不保证参数更少。\n",
-      "source_sha256": "ecd7738509633e4f3b8a6290ed28302df4415a26962b07c79505c0f22c6948b0",
       "status": "passed",
+      "source_sha256": "478b6db4944fb7c231d9e4ac7fe2ce83cae294a27c5f52657b92f65d58b945a1",
+      "seconds": 0.012,
+      "output": "passed: reverse clock, different score coefficients and sqrt(h) noise\n",
       "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
+      "original_checked_at": "2026-11-06T12:47:25Z"
     },
     {
-      "lesson": "finetuning",
+      "lesson": "score-sde",
       "case": "torch",
       "passed": true,
-      "seconds": 1.574,
-      "output": "LoRA 前向、合并等价性与梯度检查通过。\n",
-      "source_sha256": "7f943552e8c40e45962bd756694462b8f599a53a8f614324d1c1f253c21ce14c",
       "status": "passed",
+      "source_sha256": "d1a05778c3fad454534ed0142f652307b82bef24c8f7260a60d3ca2f5be98580",
+      "seconds": 1.522,
+      "output": "passed: non-square dimensions, parameter conversion, loss weights and gradients\n",
       "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
+      "original_checked_at": "2026-11-06T12:47:25Z"
+    },
+    {
+      "lesson": "dit-adaln",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "fa0b7ba550fe429ad4a8c6af459a259a26ae2d74d2c65f10a864f0c6d5aac5db",
+      "seconds": 1.232,
+      "output": "初始恒等与门控梯度正确\n条件只影响相应样本，打开分支后梯度能够回到条件\n"
+    },
+    {
+      "lesson": "dit-adaln",
+      "case": "python",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "58c2bb83037391297c91bc0b2a06d1b1297c242fb3eee6b278eb1bc2e4af9b53",
+      "seconds": 0.011,
+      "output": "通过：逐通道调制、样本隔离和不修改输入\n"
+    },
+    {
+      "lesson": "dit-adaln",
+      "case": "torch",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "6ee698f56ab9b66cb79259d266678a817e8fea7287055e505dbcac728fba283a",
+      "seconds": 1.255,
+      "output": "通过：零调制、广播隔离与条件梯度\n"
+    },
+    {
+      "lesson": "lora",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "5e585c1d259f80834907a9d751e08b030c8e044f5fad9d1460fe2780b1f19a30",
+      "seconds": 2.262,
+      "output": "first A/B grad norms: 0.0 0.0861847922205925\ntrainable parameters: 14\nfrozen weight unchanged; merge check passed\n"
+    },
+    {
+      "lesson": "lora",
+      "case": "python",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "ecd7738509633e4f3b8a6290ed28302df4415a26962b07c79505c0f22c6948b0",
+      "seconds": 0.014,
+      "output": "参数量检查通过：较大的 rank 不保证参数更少。\n"
+    },
+    {
+      "lesson": "lora",
+      "case": "torch",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "7f943552e8c40e45962bd756694462b8f599a53a8f614324d1c1f253c21ce14c",
+      "seconds": 1.282,
+      "output": "LoRA 前向、合并等价性与梯度检查通过。\n"
     },
     {
       "lesson": "returns-bellman",
@@ -1174,6 +832,219 @@
       "output": "动作轴求和、可学习方差和 sample/rsample 梯度边界检查通过。\n",
       "reused_unchanged_result": true,
       "original_checked_at": "2026-11-06T09:23:15Z"
+    },
+    {
+      "lesson": "ppo",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "45ddede044e2709512ba9fee753d86640ee60e8fc7c54afb899fce60f12d93d6",
+      "seconds": 2.165,
+      "output": "0 old/new 0.19999998807907104 0.19999998807907104 ratio 1.0 value 1.0\n1 old/new 0.19999998807907104 0.25610843300819397 ratio 1.280542254447937 value 1.2000000476837158\n"
+    },
+    {
+      "lesson": "ppo",
+      "case": "python",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "751d52de82f7eb316fe1c8ef4713bf5101eae7ef9cd901cbc56ecc0dc874a08f",
+      "seconds": 0.012,
+      "output": "裁剪的四个方向与批量平均通过\n"
+    },
+    {
+      "lesson": "ppo",
+      "case": "torch",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "e34ebf968988b02e180c534f9f99750200b51e30938246a5ccec102373e1cced",
+      "seconds": 1.39,
+      "output": "终止、片段尾值与跨回合隔离通过\n"
+    },
+    {
+      "lesson": "dpo-grpo",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "615f70184b787b822688f6b2a6a24b7c962b67ac5b60250c55eb4619e9bd1ab9",
+      "seconds": 1.287,
+      "output": "DPO 0.20141328871250153 GRPO tensor([[-1.0000, -1.0000,  1.0000,  1.0000],\n        [ 0.0000,  0.0000,  0.0000,  0.0000]])\n"
+    },
+    {
+      "lesson": "dpo-grpo",
+      "case": "python",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "b95e80c82f8791a789706bb4c576fcc42d0dbd23bd1cb4619143e7c4b28d4b4a",
+      "seconds": 0.014,
+      "output": "DPO margin tests passed\n"
+    },
+    {
+      "lesson": "dpo-grpo",
+      "case": "torch",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "ff4bfd8c2fedfcbfd9d335aedae0f164fd6c953d4c5ec71a3e17c2cd531d2137",
+      "seconds": 1.188,
+      "output": "GRPO group advantage tests passed\n"
+    },
+    {
+      "lesson": "generative-post-training",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "4c16ac4e728e2fda32315af90bd93b3ec2304614b00b08ca169bd8778851385a",
+      "seconds": 1.184,
+      "output": "torch.Size([3, 4, 2]) 2.266098976135254\n"
+    },
+    {
+      "lesson": "generative-post-training",
+      "case": "python",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "2bfa8b484233c70b3a4c3fc469e881a574512e99ecaed9c043f25fe297dd8eb4",
+      "seconds": 0.012,
+      "output": ""
+    },
+    {
+      "lesson": "generative-post-training",
+      "case": "torch",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "a9f3db1dd2a8835098faea7fe859f1f192ccdf3e6c5dd5be27704a3fbc4532f6",
+      "seconds": 1.185,
+      "output": ""
+    },
+    {
+      "lesson": "matrix-grad",
+      "case": "demo",
+      "passed": true,
+      "seconds": 1.116,
+      "output": "dW: [[-3.0666666666666664, -2.1333333333333333]] db: [-2.2333333333333334]\nfinite difference: -3.0666666668288656\n三种结果一致；参数此时尚未执行 optimizer.step()。\n",
+      "source_sha256": "8cd80ddbc73543488dd428f769874d18572319292ebf02594fd59ed4d9db1435",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "matrix-grad",
+      "case": "python",
+      "passed": true,
+      "seconds": 0.012,
+      "output": "通过：解析梯度与有限差分一致。\n",
+      "source_sha256": "f233f25dc99d46f91058c181534872f68ce1c62e288ff486cc901dab519b845b",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "matrix-grad",
+      "case": "torch",
+      "passed": true,
+      "seconds": 1.112,
+      "output": "PyTorch 测试通过：多输出维度的分母正确。\n",
+      "source_sha256": "f67e32e5b6bb7ffcc4620c6619f1f6d901f0abe7fe4eb8eed41d2b6843c4e736",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "activation-init",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "911d6d0c2b59fc2168671971c0dd51b845bf0af3ac0f99660a8d4eb6899915e6",
+      "seconds": 1.605,
+      "output": "ReLU derivative: [0.0, 0.0, 0.0, 1.0, 1.0]\nSiLU derivative: [-0.08810410601516962, 0.07232948812851325, 0.5, 0.9276705118714869, 1.0881041060151693]\nGELU derivative: [-0.01194564720418392, -0.08331547058768635, 0.5, 1.0833154705876864, 1.011945647204184]\nper layer (mean, second_moment, std)\ntiny: [(0.0031911151083580886, 3.215229709345511e-05, 0.004687118673413449), (1.8048202344965243e-05, 1.0320991563988847e-09, 2.657746316927415e-05), (1.0361496550781735e-07, 3.2770939527855303e-14, 1.4844149841156278e-07)]\nHe-scale: [(0.5641147831667124, 1.004759284170472, 0.8285733495491772), (0.5640063232801638, 1.0079093324207862, 0.8305457240398512), (0.5723972245545929, 1.0000897072709753, 0.820031172939846)]\n通过：三种激活导数和匹配方向的尺度关系；二阶矩保持是初始化统计近似。\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T12:47:25Z"
+    },
+    {
+      "lesson": "activation-init",
+      "case": "python",
+      "passed": true,
+      "seconds": 0.017,
+      "output": "通过：前向、零点约定与链式法则。\n",
+      "source_sha256": "4883db51e763918e46621f76b54aab823f2654a88397a1aba67d852560efb9e9",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "activation-init",
+      "case": "torch",
+      "passed": true,
+      "seconds": 1.306,
+      "output": "PyTorch 测试通过：尺度、偏置及参数身份正确。\n",
+      "source_sha256": "99a33d54b666268aa0feae2fce5ba404ff6b128575814945a78ab235a8d78126",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "autograd",
+      "case": "demo",
+      "passed": true,
+      "seconds": 1.092,
+      "output": "adapter grad norm: 0.1859733760356903\nafter detach, adapter grad: None\neval does not freeze parameters: True\n",
+      "source_sha256": "dd1eb33e86cf5050a4332bc1d9e6980f9a5dcbaaa5d39d74286fa1fdc6ed59f7",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "autograd",
+      "case": "python",
+      "passed": true,
+      "seconds": 0.01,
+      "output": "通过：冻结参数的数值仍参与其他参数的梯度。\n",
+      "source_sha256": "debd862eacfb0d829ee7ec18b49747a9effcbe99c81f3d9fbeea7da521fdb726",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "autograd",
+      "case": "torch",
+      "passed": true,
+      "seconds": 1.067,
+      "output": "PyTorch 测试通过：冻结与梯度路径均正确。\n",
+      "source_sha256": "957691aacc190d0165628044d4d0372b8707fbf441d8f2e5dbff5b144e1e3ab0",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "optimization",
+      "case": "demo",
+      "passed": true,
+      "seconds": 2.223,
+      "output": "update 1 parameter 1.898\nupdate 2 parameter 1.79652586\nupdate 3 parameter 1.69593763\nwarmup: [0.00025, 0.0005, 0.00075, 0.001, 0.001, 0.001]\nsaved optimizer state: ['exp_avg', 'exp_avg_sq', 'step']\n",
+      "source_sha256": "3134b3732e153c60ea6649fe13bd81ec3e5cef57e05d979e95cfa6e2799c175e",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "optimization",
+      "case": "python",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "73dbf7e9e1e13bde42dce6ee7e328d5212877fabde1b36c3a630d82c0db1033f",
+      "seconds": 0.01,
+      "output": "通过：矩估计、偏差修正及解耦衰减。\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-07T07:02:12Z"
+    },
+    {
+      "lesson": "optimization",
+      "case": "torch",
+      "passed": true,
+      "seconds": 2.125,
+      "output": "PyTorch 测试通过：冻结、覆盖和分组规则正确。\n",
+      "source_sha256": "8b4af48be8510d318c3c5214d9636c8aa5b43e44f781cdf0f05beb6cbd479573",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
     },
     {
       "lesson": "modules",
@@ -1314,37 +1185,6 @@
       "seconds": 2.044,
       "output": "通过：权重、优化器、调度器、步数与 RNG\n",
       "source_sha256": "4f972ff12fc09d2708c821ae3639881b9bb967e637ac41c76f3f3f754f58229f",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "data-quality",
-      "case": "demo",
-      "passed": true,
-      "seconds": 1.098,
-      "output": "training frame counts: {'reach': 10, 'grasp': 2}\nobserved sample fractions: {'reach': 0.494, 'grasp': 0.506}\ntraining mean/std: [0.0833333358168602, 0.018333332613110542] [0.08975274860858917, 0.015723301097750664]\nvalidation uses training statistics: (3, 2)\n",
-      "source_sha256": "e8f3d7b631a6a5a38ccc30b54e64c9231c8e74de3603e25d45cfed99468a7723",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "data-quality",
-      "case": "python",
-      "passed": true,
-      "status": "passed",
-      "source_sha256": "346f858c751965aaef11ee7d9f99263ab76c049a7d899889166a741a8efa9414",
-      "seconds": 0.012,
-      "output": "逐样本权重与任务总概率检查通过。\n"
-    },
-    {
-      "lesson": "data-quality",
-      "case": "torch",
-      "passed": true,
-      "seconds": 1.591,
-      "output": "训练统计量未受保留集数据影响。\n",
-      "source_sha256": "db040b6d922e51281a8a5e6fbe954741ee6e78033992037d1eca01cceeb88489",
       "status": "passed",
       "reused_unchanged_result": true,
       "original_checked_at": "2026-11-06T08:38:29Z"
@@ -1513,6 +1353,336 @@
       "original_checked_at": "2026-11-06T09:23:15Z"
     },
     {
+      "lesson": "losses",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "e1210393320514e301c3bb424d3ba8ed0e09036f9d190cafa39d5a78e12d3f0d",
+      "seconds": 1.599,
+      "output": "正确损失: 6.222222328186035 错误 Padding mean: 4.666666507720947\n有效标量数: 6 加权分母: 9.0\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T14:33:45Z"
+    },
+    {
+      "lesson": "losses",
+      "case": "python",
+      "passed": true,
+      "seconds": 0.014,
+      "output": "通过：加权、Padding 排除和零分母处理。\n",
+      "source_sha256": "8d6324947859dfa50035aca988010d896d3aa9dc50079d7c2e881b6ede72186c",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "losses",
+      "case": "torch",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "b96e0056fa1644d4e6d019c246afdeb2cd4503034ab42647f5f7060fee370150",
+      "seconds": 1.627,
+      "output": "PyTorch 测试通过：有效集合、值域、分母和全部预测梯度正确。\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T14:33:45Z"
+    },
+    {
+      "lesson": "numerical",
+      "case": "demo",
+      "passed": true,
+      "seconds": 1.099,
+      "output": "mean: [0.4969027638435364, 1.3064509630203247, 1001.9205322265625] scale: [0.10131186991930008, 10.367620468139648, 90.66908264160156]\nbad example 首次出现非有限值\n",
+      "source_sha256": "b4db3493b47ccf9e016768658709d8ed45ba2cb2f02569f367bf30f461a81fd1",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "numerical",
+      "case": "python",
+      "passed": true,
+      "seconds": 0.011,
+      "output": "通过：总体标准差、常数维度与评估隔离。\n",
+      "source_sha256": "9c91c415565f5113bc0b82e2429a4a878e9fbef72b5cccca2be6153b1b86e719",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "numerical",
+      "case": "torch",
+      "passed": true,
+      "seconds": 1.103,
+      "output": "PyTorch 测试通过：统计量、反变换和单样本边界正确。\n",
+      "source_sha256": "65b9b03a13947bfadf8fb636b9498e423f5084dc3a6c07c4ed40753ac0b0b57c",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "generalization",
+      "case": "demo",
+      "passed": true,
+      "seconds": 1.111,
+      "output": "frame split shared episodes: [0, 1, 2, 3, 5, 6, 7]\ngroup split: [0, 1, 2, 3, 4, 5] [6, 7]\ntraining outputs identical: False\nevaluation outputs identical: True\n",
+      "source_sha256": "5bd9fb0bef7c209f42a306f271f2c5a38c717fcc01654b031a679975c00f500a",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "generalization",
+      "case": "python",
+      "passed": true,
+      "seconds": 0.01,
+      "output": "通过：轨迹互斥、顺序保持和输入完整性。\n",
+      "source_sha256": "bdb1bb3399ca0cbb105a41fa9036ddbd6a6b27da8f334908bb72fa655d5c86e1",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "generalization",
+      "case": "torch",
+      "passed": true,
+      "seconds": 1.06,
+      "output": "PyTorch 测试通过：指标加权、无梯度评估与模式恢复。\n",
+      "source_sha256": "30e87689e4ee70b57aff8e47b9fbe01b20ac7e116e2aa45f0d311636e199ded0",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "normalization",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "e736e4a4f7240a7237902c377eb442a3f412c665a6f886e476f3e67aa23403f0",
+      "seconds": 1.564,
+      "output": "通过：LN 三组梯度、RMS VJP、常量行 Jacobian、BN 两种方差和批次依赖。\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T12:47:25Z"
+    },
+    {
+      "lesson": "normalization",
+      "case": "python",
+      "passed": true,
+      "seconds": 0.013,
+      "output": "通过：统计维度、平移不变性、常量行和空行检查\n",
+      "source_sha256": "87b06cf63e1b12a93a45bc8666a56df69ab9080840720fd11cbf8261914edd1a",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "normalization",
+      "case": "torch",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "be9df55a085b0fd9a132e9755841cfab6a558ede90ec9aab0d0c225aad85b0ec",
+      "seconds": 1.616,
+      "output": "通过：普通/小方差/常量行、三组梯度、平移方向与批次独立性\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T12:47:25Z"
+    },
+    {
+      "lesson": "residual",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "2efb23b83ae7f0b3b800fd5d5188788868c1f66a4995e29acf47dd158e0d853e",
+      "seconds": 3.363,
+      "output": "depth scale model | input_VJP first_W_grad last_W_grad feature_RMS | MSE_before MSE_after first_W_update\n2 one plain | 0.66455 1.756 1.1304 0.39814 0.42408 0.058482 1.6667\n2 one residual | 1.2747 2.3979 1.8091 1.0055 1.0948 0.081335 1.6896\n2 sqrt_depth plain | 0.35391 0.94442 0.60326 0.21527 0.33363 0.071423 1.9816\n2 sqrt_depth residual | 1.093 1.5066 1.1886 0.86081 0.86609 0.084204 1.8502\n8 one plain | 0.47787 1.3845 0.75651 0.23932 0.35496 0.094031 1.0573\n8 one residual | 3.8003 6.112 2.5257 2.0821 5.4117 0.13771 0.88917\n8 sqrt_depth plain | 0.0002397 0.00064684 0.00036795 0.00011612 0.3033 0.22732 2.275\n8 sqrt_depth residual | 1.359 0.86029 0.62913 0.90279 1.0876 0.069568 1.5968\n24 one plain | 0.28351 0.7618 0.26987 0.11802 0.32091 0.13677 1.1285\n24 one residual | 10.466 16.455 3.9922 3.5822 15.01 0.12863 0.34613\n24 sqrt_depth plain | 2.2231e-17 4.8439e-17 2.5989e-17 1.0979e-17 0.30331 0.29903 4.7409e-10\n24 sqrt_depth residual | 1.2639 0.48068 0.35048 0.86043 0.97801 0.050977 1.2518\n通过：配对初值、有限训练、抵消反例和 2^12 梯度放大；表内数值仅适用于这个合成实验。\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T12:47:25Z"
+    },
+    {
+      "lesson": "residual",
+      "case": "python",
+      "passed": true,
+      "seconds": 0.01,
+      "output": "通过：残差导数、恒等路径和可能的梯度抵消\n",
+      "source_sha256": "4189a6bb546d779986c880e021baefc36258ba397b0ad71d5d034dec2345d819",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "residual",
+      "case": "torch",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "3c55530d49b60c75875e0f0c3dfb47b4494ba2fa19644aadd4a736b552da6111",
+      "seconds": 1.537,
+      "output": "通过：两种结构、非原地操作与恒等梯度\n通过：非零分支的 Pre-Norm / Post-Norm 完整 Jacobian\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T12:47:25Z"
+    },
+    {
+      "lesson": "embeddings",
+      "case": "demo",
+      "passed": true,
+      "seconds": 1.607,
+      "output": "token / 时间条件: torch.Size([2, 4, 8]) torch.Size([2, 1, 8])\nRoPE 范数与相对位置检查通过\n",
+      "source_sha256": "0b3fe0f0b28271e2d8abb6fd92f4134ee11693a3f8fd271c9cc12b49195bc2a1",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "embeddings",
+      "case": "python",
+      "passed": true,
+      "seconds": 0.013,
+      "output": "通过：旋转方向、范数与相对位置性质\n",
+      "source_sha256": "d1c8a1cdce2faa6b2e81a2db565da71917551ad9678348c3ff04a943575d4f33",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "embeddings",
+      "case": "torch",
+      "passed": true,
+      "seconds": 1.586,
+      "output": "通过：零位置、范数、批量形状与反向传播\n",
+      "source_sha256": "278d82f63fc16522942f6d4b6a0686bad07a4879c64acef91cbbebd3de2cf1e5",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "action-chunk",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "9dee6066ecdb0dd83e850ca95fec2343a5990c4fd0d8f68f45092ed6e286a801",
+      "seconds": 1.039,
+      "output": "history: [[[0.0, 0.0], [0.0, 0.0], [0.0, 100.0]], [[4.0, 104.0], [5.0, 105.0], [6.0, 106.0]]]\ntarget: [[0.0, 10.0, 20.0, 30.0], [60.0, 70.0, 0.0, 0.0]]\ntarget mask: [[True, True, True, True], [True, True, False, False]]\nexecute first steps: [[0.0, 10.0], [60.0, 70.0]]\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T14:33:45Z"
+    },
+    {
+      "lesson": "action-chunk",
+      "case": "python",
+      "passed": true,
+      "seconds": 0.011,
+      "output": "窗口边界与当前动作对齐检查通过。\n",
+      "source_sha256": "97913d11d20a6ac22ce2cb5eec97b5765729722f781b05fab60c34783b112cfa",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "action-chunk",
+      "case": "torch",
+      "passed": true,
+      "seconds": 1.538,
+      "output": "向量化 Action Chunk 检查通过。\n",
+      "source_sha256": "8933b613b32c9ef9ed6e3ec4f45dc99773b867053828265c2927d4a2efae32ef",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "finetuning",
+      "case": "demo",
+      "passed": true,
+      "seconds": 2.127,
+      "output": "first A/B grad norms: 0.0 0.0861847922205925\ntrainable parameters: 14\nfrozen weight unchanged; merge check passed\n",
+      "source_sha256": "5e585c1d259f80834907a9d751e08b030c8e044f5fad9d1460fe2780b1f19a30",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "finetuning",
+      "case": "python",
+      "passed": true,
+      "seconds": 0.01,
+      "output": "参数量检查通过：较大的 rank 不保证参数更少。\n",
+      "source_sha256": "ecd7738509633e4f3b8a6290ed28302df4415a26962b07c79505c0f22c6948b0",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "finetuning",
+      "case": "torch",
+      "passed": true,
+      "seconds": 1.574,
+      "output": "LoRA 前向、合并等价性与梯度检查通过。\n",
+      "source_sha256": "7f943552e8c40e45962bd756694462b8f599a53a8f614324d1c1f253c21ce14c",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "data-quality",
+      "case": "demo",
+      "passed": true,
+      "seconds": 1.098,
+      "output": "training frame counts: {'reach': 10, 'grasp': 2}\nobserved sample fractions: {'reach': 0.494, 'grasp': 0.506}\ntraining mean/std: [0.0833333358168602, 0.018333332613110542] [0.08975274860858917, 0.015723301097750664]\nvalidation uses training statistics: (3, 2)\n",
+      "source_sha256": "e8f3d7b631a6a5a38ccc30b54e64c9231c8e74de3603e25d45cfed99468a7723",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "data-quality",
+      "case": "python",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "346f858c751965aaef11ee7d9f99263ab76c049a7d899889166a741a8efa9414",
+      "seconds": 0.012,
+      "output": "逐样本权重与任务总概率检查通过。\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-07T07:04:17Z"
+    },
+    {
+      "lesson": "data-quality",
+      "case": "torch",
+      "passed": true,
+      "seconds": 1.591,
+      "output": "训练统计量未受保留集数据影响。\n",
+      "source_sha256": "db040b6d922e51281a8a5e6fbe954741ee6e78033992037d1eca01cceeb88489",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "evaluation",
+      "case": "demo",
+      "passed": true,
+      "seconds": 1.102,
+      "output": "candidate successes/trials: 12 / 20\ncandidate success rate: 0.6 Wilson: (0.387, 0.781)\npaired improvement: 0.1\npaired percentile-bootstrap interval: [-0.1, 0.3]\nSynthetic example: intervals do not establish real-world generalization.\n",
+      "source_sha256": "2e5f1464e337032d4d09cb523a180f28ebabd62a9f7aca26b7c1908801ad5449",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "evaluation",
+      "case": "python",
+      "passed": true,
+      "seconds": 0.015,
+      "output": "Wilson 区间检查通过：相同成功率下，更多独立试验通常带来更窄区间。\n",
+      "source_sha256": "32c82095da1e0fa1fc0c393677a524d9b4410bffa24f6b3185a6e5ca77cf40fc",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
+      "lesson": "evaluation",
+      "case": "torch",
+      "passed": true,
+      "seconds": 1.607,
+      "output": "Macro=0.5，Micro=1/3；不同分母回答不同问题。\n",
+      "source_sha256": "17201b057007b4a0efcec6d064967d5496eff3ea844b4593bcd7a001158a155d",
+      "status": "passed",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T08:38:29Z"
+    },
+    {
       "lesson": "multitask-gradients",
       "case": "demo",
       "passed": true,
@@ -1544,6 +1714,171 @@
       "output": "PyTorch 通过：实际求导、未用参数、零范数、大数余弦与总梯度对照\n",
       "reused_unchanged_result": true,
       "original_checked_at": "2026-11-06T15:47:51Z"
+    },
+    {
+      "lesson": "contrastive-pretraining",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "3abe10c72a48d46518e76b7547703ceae4875197e6100710fb3b2956ba4f58fb",
+      "seconds": 1.584,
+      "output": "匹配 / 错配 CLIP loss: 0.0561 5.2956\n成对 Sigmoid loss: 0.6362\n配对、单位化与梯度检查通过\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T09:23:15Z"
+    },
+    {
+      "lesson": "contrastive-pretraining",
+      "case": "python",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "4247164b2841b87162db80ba09c42613a922c859a74d3f390ca4ead5b8e3925b",
+      "seconds": 0.012,
+      "output": "通过：双向目标、非对称矩阵与稳定归约\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T09:23:15Z"
+    },
+    {
+      "lesson": "contrastive-pretraining",
+      "case": "torch",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "a614a5b0d0e973bd60de819126a0b4eca39b6615041e85e01382a72601f65e3a",
+      "seconds": 1.732,
+      "output": "通过：单位化、配对顺序、非对称双向目标和梯度\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T09:27:59Z"
+    },
+    {
+      "lesson": "tokenizer-autoregressive",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "d669563fb823e9b3682216753ba6e7683d7083dcf1c16d92df8fb30c9b28bcf5",
+      "seconds": 1.546,
+      "output": "移位后目标: [[-100, -100, 4, 5, 6], [-100, -100, 8, 6, -100]]\n有效目标数: 5 loss: 2.2802\nprompt / EOS / Padding 与移位检查通过\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T09:23:15Z"
+    },
+    {
+      "lesson": "tokenizer-autoregressive",
+      "case": "python",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "e3999dc09864aa9d178b389da88a6a94f126526289c144b64d960601e2fcb57e",
+      "seconds": 0.011,
+      "output": "通过：首个回答、EOS/PAD 同 ID 与错位边界\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T09:23:15Z"
+    },
+    {
+      "lesson": "tokenizer-autoregressive",
+      "case": "torch",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "c37046a531a05843d186129e026b19b893ba8861eda22e3d6fc88a0ce3831360",
+      "seconds": 1.565,
+      "output": "通过：标签移位、有效分母与被忽略位置的梯度\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T09:23:15Z"
+    },
+    {
+      "lesson": "kv-cache-inference",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "eb267d32c87c4f30ba160fa0bfdb05f98313906f06e8c763e310ff6a0b0654fe",
+      "seconds": 1.734,
+      "output": "增量 Mask: [[True, True, True, True, False], [True, True, True, True, True]]\n完整与分块一致；改变前缀后旧缓存失效\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T09:23:15Z"
+    },
+    {
+      "lesson": "kv-cache-inference",
+      "case": "python",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "1d92bad57f7bd93311afd78d3d52323743ab335e24f0fc146a48305636cc2676",
+      "seconds": 0.014,
+      "output": "通过：历史偏移、分块和单 token Decode\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T09:23:15Z"
+    },
+    {
+      "lesson": "kv-cache-inference",
+      "case": "torch",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "9601440b33a803718730a1fdf47de3a45a6807870b7dabb0971ba8a59986abf2",
+      "seconds": 1.723,
+      "output": "通过：缓存追加、非方形因果性、位置检查与完整前向一致性\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T09:23:15Z"
+    },
+    {
+      "lesson": "conditioning-fusion",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "fa0b7ba550fe429ad4a8c6af459a259a26ae2d74d2c65f10a864f0c6d5aac5db",
+      "seconds": 1.667,
+      "output": "初始恒等与门控梯度正确\n条件只影响相应样本，打开分支后梯度能够回到条件\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T09:23:15Z"
+    },
+    {
+      "lesson": "conditioning-fusion",
+      "case": "python",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "58c2bb83037391297c91bc0b2a06d1b1297c242fb3eee6b278eb1bc2e4af9b53",
+      "seconds": 0.011,
+      "output": "通过：逐通道调制、样本隔离和不修改输入\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T09:23:15Z"
+    },
+    {
+      "lesson": "conditioning-fusion",
+      "case": "torch",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "6ee698f56ab9b66cb79259d266678a817e8fea7287055e505dbcac728fba283a",
+      "seconds": 1.667,
+      "output": "通过：零调制、广播隔离与条件梯度\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T09:23:15Z"
+    },
+    {
+      "lesson": "partial-observability",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "aa5ba377b8e2fef13f771aaf0294bdb3a94d30ce4288b8257e9160aa2fde0eb5",
+      "seconds": 1.066,
+      "output": "current-only/history MSE: 1.0 2.7317390331188553e-30\nhidden shape: (1, 1, 4)\ncross-episode contamination: 0.2093571424484253\ndetach retains values; reset clears episode memory\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T09:23:15Z"
+    },
+    {
+      "lesson": "partial-observability",
+      "case": "python",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "79e10a67847c6315125e4f7dc567701af992871d5bfa44186c3d06ba6db6480a",
+      "seconds": 0.011,
+      "output": "因果性、回合边界和真实时间间隔检查通过。\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T09:23:15Z"
+    },
+    {
+      "lesson": "partial-observability",
+      "case": "torch",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "606064d0e63b52b8faefda7438c02f1eb400dc033ef69fc43b0f7656f1de8419",
+      "seconds": 1.633,
+      "output": "按环境 reset 与截断 BPTT 的梯度检查通过。\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T09:23:15Z"
     },
     {
       "lesson": "distribution-shift",
@@ -1596,7 +1931,9 @@
       "status": "passed",
       "source_sha256": "9f1c6a5291b3aa327399e938043ddba4c45f47a8addcb1ac4169d1f6e571b8db",
       "seconds": 0.009,
-      "output": "准备状态、过期、指令版本和动作槽位检查通过。\n"
+      "output": "准备状态、过期、指令版本和动作槽位检查通过。\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-07T07:04:17Z"
     },
     {
       "lesson": "execution-latency",
@@ -1608,39 +1945,6 @@
       "output": "参考区间与空交集检查通过；这不等于实测动力学约束保证。\n",
       "reused_unchanged_result": true,
       "original_checked_at": "2026-11-06T09:23:15Z"
-    },
-    {
-      "lesson": "evaluation",
-      "case": "demo",
-      "passed": true,
-      "seconds": 1.102,
-      "output": "candidate successes/trials: 12 / 20\ncandidate success rate: 0.6 Wilson: (0.387, 0.781)\npaired improvement: 0.1\npaired percentile-bootstrap interval: [-0.1, 0.3]\nSynthetic example: intervals do not establish real-world generalization.\n",
-      "source_sha256": "2e5f1464e337032d4d09cb523a180f28ebabd62a9f7aca26b7c1908801ad5449",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "evaluation",
-      "case": "python",
-      "passed": true,
-      "seconds": 0.015,
-      "output": "Wilson 区间检查通过：相同成功率下，更多独立试验通常带来更窄区间。\n",
-      "source_sha256": "32c82095da1e0fa1fc0c393677a524d9b4410bffa24f6b3185a6e5ca77cf40fc",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
-    },
-    {
-      "lesson": "evaluation",
-      "case": "torch",
-      "passed": true,
-      "seconds": 1.607,
-      "output": "Macro=0.5，Micro=1/3；不同分母回答不同问题。\n",
-      "source_sha256": "17201b057007b4a0efcec6d064967d5496eff3ea844b4593bcd7a001158a155d",
-      "status": "passed",
-      "reused_unchanged_result": true,
-      "original_checked_at": "2026-11-06T08:38:29Z"
     },
     {
       "lesson": "train-infer-contract",
@@ -1660,7 +1964,9 @@
       "status": "passed",
       "source_sha256": "2e8e118fb03a9f5e0a5b1638708b364a67366fdcfedf5772ea0ff6d4bc9b9580",
       "seconds": 0.009,
-      "output": "单位、参数化、缺失配置、因果声明与组泄漏检查通过。\n"
+      "output": "单位、参数化、缺失配置、因果声明与组泄漏检查通过。\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-07T07:04:17Z"
     },
     {
       "lesson": "train-infer-contract",
@@ -1672,7 +1978,40 @@
       "output": "epsilon 参数化、统计量、广播和填充维解码检查通过。\n",
       "reused_unchanged_result": true,
       "original_checked_at": "2026-11-06T09:23:15Z"
+    },
+    {
+      "lesson": "latent-variable-models",
+      "case": "demo",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "15d53d2580d65615b228cfa739cee5b524078ce74963afc3000527d8b61ea364",
+      "seconds": 2.248,
+      "output": "ELBO gaps: [1.3640921133162367, 0.24109261871216658, 0.7432098041378068, 0.012998217488306207, 0.20371021479907253]\npathwise gradients equal the analytic expectation gradients\nencoder max mean/log-variance error: 1.1102230246251565e-16 4.489439930921435e-10\npassed: ELBO identity, pathwise gradients and exact-posterior recovery\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T12:47:25Z"
+    },
+    {
+      "lesson": "latent-variable-models",
+      "case": "python",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "7b07af1be16ff381921c78608b3461e942ea552c4b9a69b866664f6c9f5816b4",
+      "seconds": 0.011,
+      "output": "passed: event-axis sum, log-variance convention and invalid inputs\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T12:47:25Z"
+    },
+    {
+      "lesson": "latent-variable-models",
+      "case": "torch",
+      "passed": true,
+      "status": "passed",
+      "source_sha256": "5a8a08aa7f621eb2e055ec4d3b89b01831aa9d6cc0db0af5b69115c45ba549bb",
+      "seconds": 1.531,
+      "output": "passed: distribution reference, axis counterexample and gradcheck\n",
+      "reused_unchanged_result": true,
+      "original_checked_at": "2026-11-06T12:47:25Z"
     }
   ],
-  "torch": "2.15.0"
+  "torch": "2.8.0+cpu"
 }

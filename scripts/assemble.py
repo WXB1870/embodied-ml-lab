@@ -19,10 +19,9 @@ for module in catalog['modules']:
 order=[id for module in catalog['modules'] for id in module['lessons']]
 assert len(order)==len(set(order)), 'Duplicate lesson in catalog'
 ids={x['id'] for x in lessons}
-assert ids==set(order), {'missing':set(order)-ids,'unexpected':ids-set(order)}
+assert ids<=set(order), {'unexpected':ids-set(order)}
 assert len(ids)==len(lessons)
-lookup={l['id']:l for l in lessons}
-lessons=[lookup[id] for id in order]
+# Select a restored lesson by ID from its original file, without duplicating the article.
 legacy_lessons=[]
 for name in catalog.get('legacySourceFiles', []):
     source=root/'content'/f'{name}.json'
@@ -33,8 +32,15 @@ for name in catalog.get('legacySourceFiles', []):
             lesson['module']='legacy'
             legacy_lessons.append(lesson)
             ids.add(lesson['id'])
-lessons.extend(legacy_lessons)
-lookup={l['id']:l for l in lessons}
+lookup={l['id']:l for l in lessons+legacy_lessons}
+assert set(order)<=ids, {'missing':set(order)-ids}
+lessons=[lookup[id] for id in order]+[l for l in legacy_lessons if l['id'] not in order]
+primary=[id for m in catalog['modules'] if m['id']!='appendix'
+         for id in m['lessons'] if id not in m.get('further',[])]
+for module in catalog['modules']:
+    assert set(module.get('further',[])) <= set(module['lessons'])
+for index,id in enumerate(primary):
+    assert set(lookup[id]['prerequisites']) <= set(primary[:index]), (id,'prerequisite outside prior reading path')
 for module in catalog['modules']:
     for id in module['lessons']:lookup[id]['module']=module['id']
 for number,l in enumerate(lessons,1):
@@ -63,7 +69,8 @@ for number,l in enumerate(lessons,1):
     if lab_topic:
         t=topic_lookup[lab_topic]
         l['labTopic']=lab_topic
-        if t.get('introLabId'):l['introLabId']=t['introLabId']
+        if t.get('introLabId'):l.setdefault('introLabId',t['introLabId'])
+        if l.get('introLabId'):assert l['introLabId'] in {lab['id'] for lab in t['labs']}
         advanced_labs=set(t.get('advancedLabIds', []))
         if not l.get('theoryTopic'):
             advanced_labs.update(d['id'] for d in t['labs'] if d['id']!=t.get('introLabId'))
@@ -74,7 +81,9 @@ for l in lessons:
     for k in required: assert k in l,(l['id'],k)
     for p in l['prerequisites']: assert p in ids,(l['id'],'unknown prerequisite',p)
     assert (len(l['sections'])==4 if l.get('theoryOnly') else len(l['sections'])>=3),(l['id'],'invalid section count')
-    for section in l['sections']:
+    all_sections=l['sections']+l.get('advancedSections',[])
+    assert len({s['id'] for s in all_sections})==len(all_sections), (l['id'],'duplicate section ID')
+    for section in all_sections:
         assert isinstance(section.get('lead'),str) and section['lead'].strip(),(l['id'],section.get('id'),'missing section introduction')
         if l.get('theoryOnly'):assert len(section.get('body',[]))>=2,(l['id'],section.get('id'),'insufficient section content')
         if section.get('code') and not l.get('theoryOnly'):compile(section['code'],l['id']+'/section','exec')
@@ -146,7 +155,7 @@ topic_report=root/'topics-validation.json'
 downloads=root/'dist'/'downloads';downloads.mkdir(exist_ok=True)
 readme='''# Embodied × ML 学习代码包
 
-课程按网络基础与视觉表征、现代 Transformer 与多模态骨干、生成模型与连续时间建模、具身策略架构与动作建模、高效微调与后训练对齐、具身智能体与技能编排六个主干模块组织；训练工程基础收录于附录。Robot Agent 模块为纯理论课程，不包含编程实现和手撕练习。
+按下方主线阅读。拓展文章可以单独阅读，数学与训练工程可查附录。Robot Agent 保留纯理论讲义。
 
 ## 使用顺序
 
@@ -180,7 +189,7 @@ GPU/CUDA 版本请按 https://pytorch.org/get-started/locally/ 选择安装命�
 - `exercises/python/`：适用课程的标准库练习，带 TODO 和测试。
 - `exercises/torch/`：适用课程的 PyTorch 练习，带 TODO 和测试。
 - `solutions/python/`、`solutions/torch/`：对应参考答案和同一套测试。
-- `curriculum/`：六个核心模块 27 节课程及训练工程附录的中文课程数据。
+- `curriculum/`：课程目录、主线、拓展与附录的中文课程数据。
 - `lessons/`：每节 Markdown 讲义；Robot Agent 课程包含架构、权衡矩阵、运行链路和工程排查。
 - `validation.json`：基础课程的实际运行验证结果。
 - `topics/validation.json`：四个详细专题的实际运行验证结果。
@@ -196,8 +205,16 @@ GPU/CUDA 版本请按 https://pytorch.org/get-started/locally/ 选择安装命�
 浏览器练习、PyTorch 练习和完整机器人模型是不同层次的实现。Diffusion/Flow 示例是教学小模型。
 浮点计算可能随硬件和库版本产生微小差异，断言中使用容差比较。
 
-## 课程索引
+## 主线顺序
 '''
+for module in catalog['modules']:
+    if module['id']=='appendix':continue
+    readme+='\n### '+module['name']+'\n\n'+module['desc']+'\n\n'
+    for id in module['lessons']:
+        entry=lookup[id]
+        more='（拓展）' if id in module.get('further',[]) else ''
+        readme+=f"- [{entry['title']}](lessons/{entry['number']:02d}_{id}.md){more}\n"
+readme+='\n## 全部讲义索引\n\n'
 for l in lessons:readme+=f"- {l['number']:02d} {l['title']} (`{l['id']}`)\n"
 (downloads/'README.md').write_text(readme)
 def lesson_markdown(l):
@@ -231,7 +248,7 @@ def lesson_markdown(l):
         note = '。'+item['note'] if item.get('note') else ''
         text+=f"- [{item['title']}]({item['url']}){note}\n"
     if l.get('prerequisites'):text+='\n前置阅读：'+' · '.join(f"[{lookup[id]['title']}]({site_url}/learn/{id}/)" for id in l['prerequisites'])+'\n\n'
-    return text
+    return text.replace('](#/learn/', ']('+site_url+'/learn/')
 report=root/'validation.json'
 if report.exists():
     validation=json.loads(report.read_text())
@@ -292,4 +309,4 @@ with zipfile.ZipFile(downloads/'embodied-ml-study-pack.zip','w',zipfile.ZIP_DEFL
 with zipfile.ZipFile(downloads/'embodied-ml-topics.zip','w',zipfile.ZIP_DEFLATED) as z:
     write_topic_files(z,topics,topic_report)
     write_experiment_files(z)
-print(json.dumps({'topics':len(topics),'lessons':len(lessons),'python_exercises':len(lessons),'pytorch_exercises':len(lessons),'curriculum_bytes':(data/'lessons.json').stat().st_size,'learning_pack_bytes':(downloads/'embodied-ml-study-pack.zip').stat().st_size},ensure_ascii=False))
+print(json.dumps({'topics':len(topics),'lessons':len(lessons),'python_exercises':sum('exercise' in l for l in lessons),'pytorch_exercises':sum('pytorchTask' in l for l in lessons),'curriculum_bytes':(data/'lessons.json').stat().st_size,'learning_pack_bytes':(downloads/'embodied-ml-study-pack.zip').stat().st_size},ensure_ascii=False))

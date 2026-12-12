@@ -82,8 +82,8 @@ test('Display math is keyboard focusable and has a contained scroll box',()=>{
  const html=inline(String.raw`\[\prod_{\ell=0}^{L-1}(I+J_\ell)\]`);
  assert.ok(html.startsWith('<span class="math-display" tabindex="0"'));
  const css=fs.readFileSync(path.join(dist,'styles.css'),'utf8');
- assert.match(css,/\.math-display\{[^}]*overflow-x:auto/);
- assert.match(css,/\.katex-display\{[^}]*min-width:max-content/);
+ assert.match(css,/\.math-display\s*\{[^}]*(?:overflow-x:\s*auto|overflow:\s*auto\s+hidden)/);
+ assert.match(css,/\.katex-display\s*\{[^}]*min-width:\s*max-content/);
 });
 fs.writeFileSync(path.join(root,'reports/math-rendering-validation.json'),JSON.stringify({passed:records.length,records},null,2)+'\n');
 console.log(JSON.stringify({passed:records.length}));

@@ -8,14 +8,16 @@ lessons=json.loads((root/'dist/data/lessons.json').read_text())
 records=[];errors=[];editorial_notes=[];introductions={}
 position={lesson['id']:i for i,lesson in enumerate(lessons)}
 for lesson in lessons:
-    sections=lesson['sections']
+    sections=lesson['sections']+lesson.get('advancedSections',[])
+    # Archived snapshots can deliberately share a lead with their current edition.
+    archive=lesson['module']=='legacy'
     row={'id':lesson['id'],'title':lesson['title'],'sections':len(sections),
          'body_characters':sum(len(s.get('lead','')+''.join(s['body'])) for s in sections),
          'chapter_introduction':bool(lesson.get('lead','').strip()),
          'section_introductions':sum(bool(s.get('lead','').strip()) for s in sections),
          'worked_examples':sum(bool(s.get('example')) for s in sections),
          'focus_blocks':sum(bool(s.get('focus')) for s in sections),
-         'key_points':len(lesson.get('keyPoints',[])),'pitfalls':len(lesson['pitfalls'])}
+         'key_points':len(lesson.get('keyPoints',[])),'pitfalls':len(lesson.get('pitfalls',[]))}
     records.append(row)
     if not sections or not lesson.get('lead','').strip():errors.append(lesson['id']+': missing chapter introduction or sections')
     for dependency in lesson.get('prerequisites',[]):
@@ -23,8 +25,8 @@ for lesson in lessons:
     for section in sections:
         key=lesson['id']+'/'+str(section['id']);lead=section.get('lead','').strip()
         if not lead:errors.append(key+': missing section introduction')
-        elif lead in introductions:errors.append(key+': duplicate introduction with '+introductions[lead])
-        else:introductions[lead]=key
+        elif (archive,lead) in introductions:errors.append(key+': duplicate introduction with '+introductions[archive,lead])
+        else:introductions[archive,lead]=key
         if lead and lead in section['body']:errors.append(key+': introduction duplicated in body')
         # This is an editorial review signal, not a proxy for educational quality.
         sentences=len(re.findall(r'[。！？]',re.sub(r'\\\(.*?\\\)', '', lead)))

@@ -8,42 +8,26 @@ const TOPIC_META={
 };
 const CORE_LESSON_TOPIC={mlp:'mlp','cnn-receptive-field':'cnn',attention:'transformer','flow-matching':'flow-matching'};
 
-const COURSE_STAGES=['基础与骨干','生成与策略','对齐与智能体'];
-const COURSE_ROADMAP={
- 'network-foundations':['Tensor & Backbone','M4 4h16v16H4zM4 12h16M12 4v16'],
- transformers:['Transformer / VLM','M5 5h4v4H5zM15 5h4v4h-4zM10 15h4v4h-4zM7 9v3l5 3 5-3V9'],
- generative:['Diffusion / Flow','M3 17c4 0 4-10 9-10s5 6 9 6M3 12c4 0 4-6 9-6s5 11 9 11'],
- policies:['Embodied Policy / VLA','M4 12h3l3-6 4 12 3-6h3'],
- posttraining:['Post-Training','M5 5v14h14M8 15l4-4 3 2 5-6M16 7h4v4'],
- 'robot-agent':['Robot Agent','M5 8h14v11H5zM12 8V4m-3 8v2m6-2v2M2 12h3m14 0h3']
-};
 function catalogIcon(path){
  return `<svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 }
 function renderRoadmap(modules){
  return `<nav class="roadmap" aria-labelledby="roadmap-heading">
   <h2 id="roadmap-heading">学习路线</h2>
-  <div class="roadmap-layout">
-   <svg class="roadmap-wires" viewBox="0 0 400 240" preserveAspectRatio="none" aria-hidden="true">
-    <path d="M93 34H307V120H93V206H307"/>
-    <path class="wire-arrows" d="m198 30 4 4-4 4m105 34 4 4 4-4m-109 44-4 4 4 4m-113 37 4 4 4-4m101 41 4 4-4 4"/>
-   </svg>
-   <ol>${modules.filter(m=>Object.hasOwn(COURSE_ROADMAP,m.id)).map(m=>{
-    const [label,path]=COURSE_ROADMAP[m.id];
-    return `<li><a class="roadmap-node" href="#chapter-${m.id}">${catalogIcon(path)}<span>${esc(label)}</span></a></li>`;
-   }).join('')}</ol>
-  </div>
+  <ol>${modules.map((m,i)=>`<li><a class="roadmap-node" href="#chapter-${m.id}">
+   <span>${pad(i+1)}</span>${esc(m.name)}<span aria-hidden="true">↓</span>
+  </a></li>`).join('')}</ol>
  </nav>`;
 }
 function renderCatalog(){
  const last=lastReading(),coreModules=MODULES.filter(m=>m.id!=='appendix'),appendix=MODULES.find(m=>m.id==='appendix');
  const coreCount=coreModules.reduce((count,m)=>count+m.lessons.length,0);
- const courseList=(ids,compact=false)=>`<ul class="${compact?'appendix-links':'course-links'}">${ids.map(id=>`<li><a href="${lessonHref(id)}"><span>${esc(curriculum.lessonTitles[id]??byId[id].title)}</span>${state.viewed[id]?'<span class="visited-mark" role="img" aria-label="已访问" title="已访问">✓</span>':''}<span class="course-arrow" aria-hidden="true">→</span></a></li>`).join('')}</ul>`;
+ const courseList=(ids,compact=false,further=[])=>`<ul class="${compact?'appendix-links':'course-links'}">${ids.map(id=>`<li><a href="${lessonHref(id)}"><span>${further.includes(id)?'<small class="further-label">拓展</small>':''}${esc(curriculum.lessonTitles[id]??byId[id].title)}</span>${state.viewed[id]?'<span class="visited-mark" role="img" aria-label="已访问" title="已访问">✓</span>':''}<span class="course-arrow" aria-hidden="true">→</span></a></li>`).join('')}</ul>`;
  const chapters=coreModules.map((m,i)=>`<section class="chapter" data-stage="${Math.floor(i/2)}" id="chapter-${m.id}" tabindex="-1">
   <header class="chapter-heading"><span class="chapter-number" aria-hidden="true">${pad(i+1)}</span>
-   <div><span class="chapter-stage">${COURSE_STAGES[Math.floor(i/2)]}</span><h3>${esc(m.name)}</h3></div>
+   <div><h3>${esc(m.name)}</h3><p class="chapter-question">${esc(m.desc)}</p></div>
    <span class="chapter-count">${m.lessons.length} 篇</span>
-  </header>${courseList(m.lessons)}
+  </header>${courseList(m.lessons,false,m.further)}
  </section>`).join('');
  const appendixGroups=appendix.groups.map(group=>`<section class="appendix-group" id="chapter-${group.id}">
   <h3>${catalogIcon(group.id==='appendix-a'?'M18 4H6l6 8-6 8h12':'m13 2-9 12h7l-1 8 10-12h-7z')}${esc(group.name)}<span class="chapter-count">${group.lessons.length} 篇</span></h3>
@@ -52,15 +36,15 @@ function renderCatalog(){
  return `<div class="page catalog-page">
   <header class="catalog-heading">
    <div class="hero-copy">
-    <a class="announcement" href="#chapter-robot-agent"><span>NEW</span> 具身智能体与技能编排 <span class="announcement-arrow" aria-hidden="true">→</span></a>
     <h1>具身智能与<span>大模型算法研发</span></h1>
     <div class="catalog-actions">
-     <a class="button primary" href="/practice/">进入 PyTorch 手撕题库 <span aria-hidden="true">→</span></a>
-     <a class="button" href="#catalog-heading">浏览全部课程目录</a>
+     <a class="button primary" href="${lessonHref('tensor')}">从第一课开始 <span aria-hidden="true">→</span></a>
+     <a class="button" href="${lessonHref('returns-bellman')}">从回报学到 PPO</a>
+     <a class="button" href="/practice/">手撕题库</a>
     </div>
     <ul class="catalog-stats" aria-label="课程概览">
-     <li><strong>${coreModules.length}</strong> 大核心模块</li>
-     <li><strong>${coreCount}</strong> 篇课程精讲</li>
+     <li><strong>${coreModules.length}</strong> 个学习阶段</li>
+     <li><strong>${coreCount}</strong> 篇讲义</li>
      <li><strong>${appendix.lessons.length}</strong> 份工程与数学速查</li>
     </ul>
    </div>
@@ -86,6 +70,7 @@ function readerContents(kind,item,tab){
  let entries=[];
  if(theory){
   entries=item.sections.map((section,i)=>({href:sectionHref(kind,item,section,i),id:sectionId(kind,section,i),title:cleanTitle(section.title)}));
+  if(item.advancedSections?.length)entries.push({href:theoryLink(kind,item,'further-reading'),id:'further-reading',title:'拓展阅读'});
   if(kind==='lesson'&&!item.theoryOnly)entries.push({href:theoryLink(kind,item,'chapter-review'),id:'chapter-review',title:'读后自测'});
   entries.push({href:theoryLink(kind,item,'sources'),id:'sources',title:'参考资料'});
  }else{
@@ -111,7 +96,7 @@ function renderReader(kind,item,tab,body){
   <aside class="reader-sidebar"><a class="back-link" href="#/">← 课程目录</a><nav aria-label="本页目录">${contents}</nav></aside>
   <article class="reader-article">
    <header class="article-heading"><div class="article-context">${context}${tabs.length?'':mobileToc}</div><h1>${esc(item.title)}</h1></header>
-   ${tabBar}<div class="reader-body">${body}</div>${renderRelated(kind,item)}
+   ${tabBar}${renderPrerequisites(item)}<div class="reader-body">${body}</div>${renderRelated(kind,item)}
   </article>
  </div>`;
 }
@@ -130,18 +115,33 @@ function renderLessonExercises(l,mode,labId){
  const advancedChoices=advanced.length?`<details class="detail-box advanced-material"${lab&&advanced.includes(lab)?' open':''}><summary>可选拓展练习（${advanced.length}）</summary><div class="detail-body"><nav class="exercise-choices" aria-label="可选拓展练习">${advanced.map(x=>`<a href="${lessonLabHref(l,x.id)}" ${lab?.id===x.id?'aria-current="page"':''}>${esc(x.title)}</a>`).join('')}</nav></div></details>`:'';
  if(lab){currentLesson=byId['topic-'+l.labTopic+'-'+lab.id];return choices+advancedChoices+renderExercise(currentLesson,lab.runtime==='python'?'python':'torch',true);}
  const advancedChecks=l.advancedKnowledgeChecks||[],advancedPitfalls=l.advancedPitfalls||[];
- return choices+advancedChoices+renderDiscussion(l.knowledgeChecks,'lesson',l)+(advancedChecks.length?`<details class="detail-box advanced-material"><summary>可选拓展：深入推导题（${advancedChecks.length}）</summary><div class="detail-body">${renderDiscussion(advancedChecks,'lesson',l)}</div></details>`:'')+renderExercise(l,mode)+renderPitfalls(l.pitfalls)+(advancedPitfalls.length?`<details class="detail-box advanced-material"><summary>可选拓展：更多辨析与纠错（${advancedPitfalls.length}）</summary><div class="detail-body">${renderPitfalls(advancedPitfalls)}</div></details>`:'');
+ return choices+advancedChoices+renderDiscussion(l.knowledgeChecks,'lesson',l)+(advancedChecks.length?`<details class="detail-box advanced-material"><summary>可选拓展：深入推导题（${advancedChecks.length}）</summary><div class="detail-body">${renderDiscussion(advancedChecks,'lesson',l,true)}</div></details>`:'')+renderExercise(l,mode)+renderPitfalls(l.pitfalls)+(advancedPitfalls.length?`<details class="detail-box advanced-material"><summary>可选拓展：更多辨析与纠错（${advancedPitfalls.length}）</summary><div class="detail-body">${renderPitfalls(advancedPitfalls,true)}</div></details>`:'');
 }
 function renderTopic(t,params){
  const id=Object.keys(CORE_LESSON_TOPIC).find(k=>CORE_LESSON_TOPIC[k]===t.id);
  return renderLesson(byId[id],({guide:'theory',labs:'exercise'}[params.get('tab')]||params.get('tab')||'theory'),params.get('mode')==='torch'?'torch':'python',params);
 }
-function renderRelated(kind,item){
+function renderPrerequisites(item){
  const prerequisites=[...new Set(item.prerequisites||[])].filter(id=>byId[id]?.sections);
- const reading=prerequisites.length?`<nav class="prerequisite-reading" aria-label="前置阅读"><span>前置阅读</span>${prerequisites.map(id=>`<a href="${lessonHref(id)}">${esc(byId[id].title)}</a>`).join('')}</nav>`:'';
- const list=kind==='lesson'?lessons:topics,index=list.indexOf(item),previous=list[index-1],next=list[index+1];
+ return prerequisites.length?`<nav class="prerequisite-reading" aria-label="前置阅读"><span>前置阅读</span>${prerequisites.map(id=>`<a href="${lessonHref(id)}">${esc(curriculum.lessonTitles[id]||byId[id].title)}</a>`).join('')}</nav>`:'';
+}
+function renderRelated(kind,item){
+ const main=MODULES.filter(m=>m.id!=='appendix').flatMap(m=>m.lessons.filter(id=>!m.further?.includes(id)));
+ const module=kind==='lesson'?moduleFor(item):null;
+ const extra=module?.further?.includes(item.id);
+ let list=topics;
+ if(kind==='lesson'){
+  if(extra){
+   // A detour returns to the next stage instead of forcing the rest of the electives.
+   const last=module.lessons.filter(id=>!module.further.includes(id)).at(-1);
+   const pos=main.indexOf(last);
+   list=[byId[last],item,byId[main[pos+1]]];
+  }else if(main.includes(item.id))list=main.map(id=>byId[id]);
+  else list=lessons.filter(l=>l.module===item.module);
+ }
+ const index=list.indexOf(item),previous=list[index-1],next=list[index+1];
  const href=entry=>kind==='lesson'?lessonHref(entry.id):topicHref(entry.id);
- return `<footer class="article-footer">${reading}<nav class="article-pagination" aria-label="文章翻页">${previous?`<a href="${href(previous)}"><span>← 上一篇</span><strong>${esc(previous.title)}</strong></a>`:'<span></span>'}${next?`<a class="next" href="${href(next)}"><span>下一篇 →</span><strong>${esc(next.title)}</strong></a>`:''}</nav></footer>`;
+ return `<footer class="article-footer"><nav class="article-pagination" aria-label="文章翻页">${previous?`<a href="${href(previous)}"><span>← 上一篇</span><strong>${esc(previous.title)}</strong></a>`:'<span></span>'}${next?`<a class="next" href="${href(next)}"><span>${extra?'回到主线':'下一篇'} →</span><strong>${esc(next.title)}</strong></a>`:'<a class="next" href="#/"><span>回到首页 →</span><strong>课程目录</strong></a>'}</nav></footer>`;
 }
 function renderEvolution(evolution){
  if(!evolution?.steps?.length)return '';
@@ -166,7 +166,7 @@ function renderComparison(c){
 function renderSection(s,index,kind,item){
  const scene=s.quote?.length?`<blockquote>${s.quote.map(p=>`<p>${inline(p)}</p>`).join('')}</blockquote>`:'';
  const formula=s.formula?`<div class="formula">${mathMarkup(s.formula,true)}</div>`:'';
- return `<section class="article-section" id="${sectionId(kind,s,index)}" data-reading-section><h2>${item.theoryOnly?'':`<span class="section-number">${pad(index+1)}</span>`}${inline(cleanTitle(s.title))}</h2>${s.lead?`<p class="section-lead">${inline(s.lead)}</p>`:''}${s.formulaFirst?formula:''}${scene}${renderFigures(s,0)}${renderWorkedExample(s.example,0)}${s.body.map((p,i)=>`<p>${inline(p)}</p>${renderFigures(s,i+1)}${renderWorkedExample(s.example,i+1)}`).join('')}${s.formulaFirst?'':formula}${kind==='lesson'?renderCourseLab(item.id,s.id):''}${s.bullets?.length?`<ul${item.theoryOnly?' class="diagnostic-list"':''}>${s.bullets.map(b=>`<li>${inline(b)}</li>`).join('')}</ul>`:''}${s.code?codeBlock(s.code,s.codeKind==='fragment'?'Python · 实现片段':'Python')+(s.codeExplanation?`<p class="code-note">${inline(s.codeExplanation)}</p>`:''):''}${renderFigures(s)}${renderComparison(s.comparison)}${renderWorkedExample(s.example)}${renderFocus(s.focus)}${kind==='lesson'&&!item.theoryOnly?renderPseudocode(item.id,s.id):''}</section>`;
+ return `<section class="article-section" id="${sectionId(kind,s,index)}" data-reading-section><h2>${item.theoryOnly?'':`<span class="section-number">${pad(index+1)}</span>`}${inline(cleanTitle(s.title))}</h2>${s.lead?`<p class="section-lead">${inline(s.lead)}</p>`:''}${s.formulaFirst?formula:''}${scene}${renderFigures(s,0)}${renderWorkedExample(s.example,0)}${s.body.map((p,i)=>`<p>${inline(p)}</p>${renderFigures(s,i+1)}${renderWorkedExample(s.example,i+1)}`).join('')}${s.formulaFirst?'':formula}${kind==='lesson'?renderCourseLab(item.id,s.id):''}${s.bullets?.length?`<ul${item.theoryOnly?' class="diagnostic-list"':''}>${s.bullets.map(b=>`<li>${inline(b)}</li>`).join('')}</ul>`:''}${s.code?codeBlock(s.code,s.codeKind==='fragment'?'Python · 实现片段':'Python')+(s.codeExplanation?`<p class="code-note">${inline(s.codeExplanation)}</p>`:''):''}${renderFigures(s)}${renderComparison(s.comparison)}${renderWorkedExample(s.example)}${renderFocus(s.focus)}${s.predict?`<details class="prediction"><summary>${inline(s.predict.ask)}</summary><p>${inline(s.predict.answer)}</p></details>`:''}${kind==='lesson'&&!item.theoryOnly?renderPseudocode(item.id,s.id):''}</section>`;
 }
 function renderFigures(section,afterParagraph){
  const figures=section.figures||(section.figure?[section.figure]:[]);
@@ -311,9 +311,12 @@ const LESSON_PSEUDOCODE={
   "loss = -log_prob(action) * advantage",
   "optimizer.step()"
  ]},
- "ppo": {section: "ppo-2", lines: [
-  "delta_t = r_t + gamma*(1-done)*V_next - V_t",
-  "A_t = delta_t + gamma*lambda*(1-done)*A_next",
+ "ppo": {section: "boundaries", lines: [
+  "A_next = 0  # initialize once at the end of the rollout",
+  "for t in reverse(time):",
+  "    delta = reward[t] + gamma*(1-terminated[t])*next_value[t] - value[t]",
+  "    A[t] = delta + gamma*lambda*(1-reset[t])*A_next",
+  "    A_next = A[t]",
   "ratio = exp(new_logp - old_logp)",
   "objective = min(ratio*A, clip(ratio,1-eps,1+eps)*A)",
   "actor_loss = -mean(objective)"
@@ -356,16 +359,16 @@ function renderLessonTheory(l){
   return `${l.lead?`<p class="article-intro">${inline(l.lead)}</p>`:''}${l.sections.map((s,i)=>renderSection(s,i,'lesson',l)).join('')}${renderSources(l.sources,l.id)}`;
  }
  const notation=`<details class="detail-box shape-details"><summary>符号与张量约定</summary><div class="detail-body table-wrap"><table><thead><tr><th>变量</th><th>形状</th><th>含义</th></tr></thead><tbody>${l.shapes.map(s=>`<tr><td>${inline(s.name)}</td><td>${shapeMarkup(s.shape)}</td><td>${inline(s.meaning)}</td></tr>`).join('')}</tbody></table></div></details>`;
- return `${l.lead?`<p class="article-intro">${inline(l.lead)}</p>`:''}${renderEvolution(l.evolution)}${renderChapterGoals(l)}${notation}${l.sections.map((s,i)=>renderSection(s,i,'lesson',l)).join('')}${l.advancedSections?.length?`<details class="detail-box advanced-material"><summary>可选拓展：深入理论与进阶分析（${l.advancedSections.length} 节）</summary><div class="detail-body">${l.advancedSections.map((s,i)=>renderSection(s,l.sections.length+i,'lesson',l)).join('')}</div></details>`:''}${renderChapterReview(l)}${renderSources(l.sources,l.id)}<p class="article-action"><a class="button primary" href="${lessonHref(l.id,'code')}">阅读代码实现 →</a><a href="${lessonPracticeHref(l)}">${l.introLabId?'先做小题':'开始练习'} →</a></p>`;
+ return `${l.lead?`<p class="article-intro">${inline(l.lead)}</p>`:''}<details class="detail-box study-notes"><summary>学习目标与符号</summary>${renderChapterGoals(l)}${notation}</details>${l.sections.map((s,i)=>renderSection(s,i,'lesson',l)).join('')}${l.advancedSections?.length?`<details class="detail-box advanced-material" id="further-reading" data-reading-section><summary>拓展阅读（${l.advancedSections.length} 节）</summary><ol class="further-links">${l.advancedSections.map((s,i)=>`<li><a href="${esc(sectionHref('lesson',l,s,i))}">${inline(cleanTitle(s.title))}</a></li>`).join('')}</ol><div class="detail-body">${l.advancedSections.map((s,i)=>renderSection(s,l.sections.length+i,'lesson',l)).join('')}</div></details>`:''}${renderChapterReview(l)}${renderEvolution(l.evolution)}${renderSources(l.sources,l.id)}<p class="article-action"><a class="button primary" href="${lessonHref(l.id,'code')}">阅读代码实现 →</a><a href="${lessonPracticeHref(l)}">${l.introLabId?'先做小题':'开始练习'} →</a></p>`;
 }
 function renderTopicTheory(t){
  return `<p class="article-intro">${inline(t.lead)}</p><details class="detail-box notation"><summary>符号与张量约定</summary><div class="detail-body table-wrap"><table><thead><tr><th>符号</th><th>形状</th><th>含义</th></tr></thead><tbody>${t.notation.map(n=>`<tr><td>${inline(n.symbol)}</td><td>${shapeMarkup(n.shape)}</td><td>${inline(n.meaning)}</td></tr>`).join('')}</tbody></table></div></details>${t.sections.map((s,i)=>renderSection(s,i,'topic',t)).join('')}${renderSources(t.sources,null,t.relatedLessons)}<p class="article-action"><a class="button primary" href="${topicHref(t.id,'code')}">阅读代码实现 →</a><a href="${topicHref(t.id,'labs')}">开始练习 →</a></p>`;
 }
-function renderDiscussion(questions,kind,item){
- return `<section class="article-section discussion" id="discussion" data-reading-section><h2>推导与分析</h2><p>先写出推导、计算或反例，再展开参考解核对假设与关键步骤。编程题位于下方，可从本页目录直接进入。</p>${questions.map((q,i)=>`<section class="reasoning-question" id="question-${i}"><h3>${inline(q.question)}</h3><details class="detail-box"><summary>参考解与分析</summary><div class="detail-body">${(Array.isArray(q.answer)?q.answer:[q.answer]).map(p=>`<p>${inline(p)}</p>`).join('')}${q.codeFocus?`<p class="code-note"><strong>代码对应：</strong>${inline(q.codeFocus)}</p>`:''}${q.acceptance?.length?`<ul class="discussion-checks">${(Array.isArray(q.acceptance)?q.acceptance:[q.acceptance]).map(x=>`<li>${inline(x)}</li>`).join('')}</ul>`:''}</div></details></section>`).join('')}</section>`;
+function renderDiscussion(questions,kind,item,advanced=false){
+ return `<section class="article-section discussion" id="${advanced?'advanced-discussion':'discussion'}" data-reading-section><h2>推导与分析</h2><p>先写出推导、计算或反例，再展开参考解核对假设与关键步骤。编程题位于下方，可从本页目录直接进入。</p>${questions.map((q,i)=>`<section class="reasoning-question" id="${advanced?'advanced-':''}question-${i}"><h3>${inline(q.question)}</h3><details class="detail-box"><summary>参考解与分析</summary><div class="detail-body">${(Array.isArray(q.answer)?q.answer:[q.answer]).map(p=>`<p>${inline(p)}</p>`).join('')}${q.codeFocus?`<p class="code-note"><strong>代码对应：</strong>${inline(q.codeFocus)}</p>`:''}${q.acceptance?.length?`<ul class="discussion-checks">${(Array.isArray(q.acceptance)?q.acceptance:[q.acceptance]).map(x=>`<li>${inline(x)}</li>`).join('')}</ul>`:''}</div></details></section>`).join('')}</section>`;
 }
-function renderPitfalls(items){
- return `<section class="article-section" id="mistakes" data-reading-section><h2>辨析与纠错</h2><p>判断下面的说法或实现会在哪一步失效，并说明成立所需的条件，再展开分析核对。</p>${items.map((p,i)=>`<details class="detail-box" id="pitfall-${i}"><summary>${inline(p.title)}</summary><div class="detail-body"><p>${inline(p.detail)}</p>${p.fix?`<p>${inline(p.fix)}</p>`:''}</div></details>`).join('')}</section>`;
+function renderPitfalls(items,advanced=false){
+ return `<section class="article-section" id="${advanced?'advanced-mistakes':'mistakes'}" data-reading-section><h2>辨析与纠错</h2><p>判断下面的说法或实现会在哪一步失效，并说明成立所需的条件，再展开分析核对。</p>${items.map((p,i)=>`<details class="detail-box" id="${advanced?'advanced-':''}pitfall-${i}"><summary>${inline(p.title)}</summary><div class="detail-body"><p>${inline(p.detail)}</p>${p.fix?`<p>${inline(p.fix)}</p>`:''}</div></details>`).join('')}</section>`;
 }
 function renderSources(sources,lessonId,related=[]){
  const ids=lessonId?[lessonId]:related;
@@ -432,9 +435,11 @@ function buildSearchIndex(){
  searchIndex=[];
  function add(entry){const raw=String(entry.text||''),text=EMLMath.searchText(raw,katex),title=EMLMath.searchText(entry.title,katex);const category=['exercise','discussion','pitfall'].includes(entry.kind)?'practice':byId[entry.key]?.module==='appendix'?'appendix':'theory';searchIndex.push({...entry,text,title,category,normalized:normalize(entry.doc+' '+entry.title+' '+raw+' '+title+' '+text),normalizedTitle:normalize(title)});}
  function sectionText(s){const c=s.comparison;return sectionSearchText(s)+(c?' '+[c.title,...c.columns,...c.rows.flat()].join(' '):'');}
+ const subjects=Object.entries(curriculum.subjectIndex||{});
  for(const l of lessons){
-  add({doc:moduleFor(l).name,title:l.title,href:lessonHref(l.id),text:[curriculum.lessonTitles[l.id],l.lead||'',l.subtitle,...l.tags].join(' '),kind:'article',key:l.id});
-  l.sections.forEach((s,i)=>add({doc:l.title,title:cleanTitle(s.title),href:sectionHref('lesson',l,s,i),text:sectionText(s),kind:'section',key:l.id}));
+  const subject=subjects.find(([,ids])=>ids.includes(l.id))?.[0]||'';
+  add({doc:moduleFor(l).name,title:l.title,href:lessonHref(l.id),text:[subject,curriculum.lessonTitles[l.id],l.lead||'',l.subtitle,...l.tags].join(' '),kind:'article',key:l.id});
+  [...l.sections,...(l.advancedSections||[])].forEach((s,i)=>add({doc:l.title,title:cleanTitle(s.title),href:sectionHref('lesson',l,s,i),text:sectionText(s),kind:'section',key:l.id}));
   if(!l.theoryOnly){
   add({doc:l.title,title:l.code.title,href:lessonHref(l.id,'code'),text:l.code.source+' '+l.code.explanations.map(e=>e.text).join(' '),kind:'code',key:l.id});
   for(const d of l.extraImplementations||[])add({doc:l.title,title:d.title,href:lessonHref(l.id,'code')+'&anchor=demo-'+d.id,text:d.description+' '+d.source,kind:'code',key:l.id});
@@ -445,7 +450,7 @@ function buildSearchIndex(){
   }
  }
 }
-function sectionSearchText(s){return [s.lead||'',...(s.quote||[]),...s.body,...(s.bullets||[]),s.code||'',s.codeExplanation||'',s.formula?'\\['+s.formula+'\\]':'',s.example?[s.example.title,...s.example.steps,s.example.conclusion].join(' '):'',s.focus?[s.focus.title,s.focus.explanation,s.focus.check].join(' '):''].join(' ');}
+function sectionSearchText(s){return [s.predict?.ask||'',s.predict?.answer||'',s.lead||'',...(s.quote||[]),...s.body,...(s.bullets||[]),s.code||'',s.codeExplanation||'',s.formula?'\\['+s.formula+'\\]':'',s.example?[s.example.title,...s.example.steps,s.example.conclusion].join(' '):'',s.focus?[s.focus.title,s.focus.explanation,s.focus.check].join(' '):''].join(' ');}
 function searchHighlight(text,terms){
  const escaped=terms.map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).filter(Boolean);if(!escaped.length)return esc(text);
  const re=new RegExp(escaped.join('|'),'gi');let out='',last=0;

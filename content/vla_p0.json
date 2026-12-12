@@ -630,7 +630,7 @@
     "id": "returns-bellman",
     "number": 43,
     "module": "rl",
-    "title": "回报与 Bellman 方程",
+    "title": "从一次奖励到回报、V 与 Q",
     "subtitle": "价值目标、半梯度、终止与外部截断。",
     "minutes": 80,
     "tags": [
@@ -641,8 +641,7 @@
     ],
     "prerequisites": [
       "probability",
-      "losses",
-      "partial-observability"
+      "behavior-cloning"
     ],
     "objectives": [
       "计算一段轨迹的折扣回报，并区分即时奖励与价值",
@@ -651,6 +650,44 @@
     ],
     "why": "回报把未来奖励组成监督目标，Bellman 关系允许用下一状态价值替代部分未来采样。目标中的折扣、边界与梯度路径决定更新的含义。",
     "sections": [
+      {
+        "id": "left-right",
+        "title": "固定画面和固定动作，平均的是两件事",
+        "lead": "先让任务一步结束，并规定左侧总得 0.5 分，右侧总得 3 分。这是一个用来核对估计的已知环境。策略选择左、右的概率分别为 0.8 和 0.2。",
+        "body": [
+          "规定第一步一定选右，平均得分是 3。这就是这个例子里的动作价值 Q(s,右)。如果连第一步也按策略抽，平均得分变成 0.8 × 0.5 + 0.2 × 3 = 1，这就是状态价值 V(s)。",
+          "右侧比当前策略的平均表现好 2 分，左侧差 0.5 分。分别用 0.2 和 0.8 加权，它们的优势恰好抵消。保持奖励不变，把右侧概率提高到 0.4，V 会升到 1.5，此时右侧的优势缩小到 1.5。",
+          "真实任务里不会提前给出两边的平均回报。反复采样可以估计它们，也可以训练网络预测。只拿到一次奖励 3，无法断言下一次也会得 3。接下来把选中、抓起、放入篮子连成三个时刻。"
+        ],
+        "formula": "V^\\pi(s)=\\sum_a\\pi(a\\mid s)Q^\\pi(s,a),\\qquad A^\\pi(s,a)=Q^\\pi(s,a)-V^\\pi(s)",
+        "comparison": {
+          "title": "相同画面，两种动作",
+          "columns": [
+            "动作",
+            "选择概率",
+            "动作价值 Q",
+            "优势 Q − V"
+          ],
+          "rows": [
+            [
+              "左",
+              "0.8",
+              "0.5",
+              "−0.5"
+            ],
+            [
+              "右",
+              "0.2",
+              "3",
+              "+2"
+            ]
+          ]
+        },
+        "predict": {
+          "ask": "同一个环境里，改成六成概率走右侧，右侧动作的优势还等于 2 吗？",
+          "answer": "右侧仍固定得 3 分。策略平均分变为 0.4 × 0.5 + 0.6 × 3 = 2 分，右侧的优势缩小为 1 分。同一动作相对新策略没那么突出了。"
+        }
+      },
       {
         "title": "从一步奖励到整段回报",
         "body": [
@@ -717,7 +754,8 @@
         "body": [
           "`terminated` 表示任务定义中的终止状态，例如成功、失败或任务本身规定的有限时域结束，此后回报为零。`truncated` 表示收集过程因任务外部原因停止，例如为无限任务设置的采样上限；环境理论上仍可继续，因此通常保留最后状态的 bootstrap。两者都可能触发 reset，却不应共用同一个价值边界。",
           "“时间到了”并不总是截断。若任务就是必须在给定时间内完成，时间限额属于 MDP 定义，终点可以是真正终止；为了保持 Markov 性，还应把剩余时间纳入适当状态。若只是采集器到达预算就切一段，才是外部截断。应以任务语义判断，而不是只查看产生结束信号的代码行是否叫 TimeLimit。",
-          "自动 reset 环境可能在结束后返回新回合的首个观测。bootstrap 需要的是旧回合真正的最后观测，不能拿新初始状态的价值替代。不同向量化接口保存终态观测的字段和时机不同，应按所用 API 核对；如果没有保存到正确观测，简单改 done Mask 仍无法修正标签。"
+          "自动 reset 环境可能在结束后返回新回合的首个观测。bootstrap 需要的是旧回合真正的最后观测，不能拿新初始状态的价值替代。不同向量化接口保存终态观测的字段和时机不同，应按所用 API 核对；如果没有保存到正确观测，简单改 done Mask 仍无法修正标签。",
+          "读到这里，先去看[如何让右侧更容易被选中](#/learn/policy-gradient)。等需要把多步结果分给前面每个动作时，再回来看[两步 GAE 的倒推](#/learn/returns-bellman?section=added-0)。"
         ],
         "example": {
           "title": "同样奖励，三个边界标签不同",
@@ -736,74 +774,6 @@
         },
         "id": "3",
         "lead": "终止表示任务定义的后续回报已经结束，外部截断表示数据收集停止但任务可能继续。它们对尾部价值是否保留的含义不同。先定义这两个边界，再决定 reset 与 bootstrap 的掩码。"
-      },
-      {
-        "title": "多步回报、尾值与递推边界",
-        "body": [
-          "一段长度 n 的采样片段如果尚未真正终止，回报可写成 n 步奖励加 \\(\\gamma^nV(s_{t+n})\\)。代码倒序从 bootstrap 尾值开始，每处理一个奖励就乘一次 \\(\\gamma\\)。尾值不是再加一条即时奖励，也不能只乘一次 \\(\\gamma\\)；片段长短改变时，幂次错误会形成系统性偏差。",
-          "真正终止片段的尾值为零，外部切片的尾值则来自正确最后状态的估计。对于带多个回合的数组，不能把下一个回合的奖励继续递推到上一个回合。每个环境有自己的结束边界；Batch 维度和时间维度都需要明确，Padding 也不能参与真实回报累计。",
-          "优势估计如 GAE 把多个 TD 残差按 \\(\\gamma\\lambda\\) 加权，用于折中估计误差与方差。其 bootstrap Mask 与跨回合递推 Mask 可能不同：截断边界可以对旧回合末状态 bootstrap，但优势递推不能穿到 reset 后的新回合。下一节用递推公式与可运行代码具体区分这两个作用。"
-        ],
-        "formula": "G_t^{(n)}=\\sum_{j=0}^{n-1}\\gamma^j r_{t+j}+\\gamma^nV(s_{t+n})",
-        "focus": {
-          "kind": "常用",
-          "title": "分开保存 bootstrap 与递推连续性",
-          "explanation": "截断时允许末状态估值，不意味着可以把下一回合的奖励或优势接进来。",
-          "check": "用两个相邻短回合手算多步回报，分别检查尾值、\\(\\gamma\\) 幂次和 reset 后的断开位置。"
-        },
-        "id": "4",
-        "lead": "n 步回报将已观察的若干奖励与尚未结束部分的尾值连接起来。递推长度决定折扣次数，终止边界决定尾值是否存在。下面沿一个片段从末端倒推，避免将尾值误作额外即时奖励。"
-      },
-      {
-        "title": "GAE：TD 残差的递推与两个 Mask",
-        "body": [
-          "优势 \\(A^\\pi(s,a)=Q^\\pi(s,a)-V^\\pi(s)\\) 衡量动作相对于当前状态平均行为的改进。GAE 使用采样轨迹上的 TD 残差 \\(\\delta_t=r_t+\\gamma b_tV(s_{t+1})-V(s_t)\\) 估计优势，把相邻残差按 \\(\\gamma\\lambda\\) 递减加权。向后递推只需保存下一时刻的一个累计量；\\(\\lambda=0\\) 时只使用一步 TD 残差，\\(\\lambda=1\\) 时在连续片段内展开为带尾值回报减去当前 V。较小 \\(\\lambda\\) 通常更依赖 critic，较大 \\(\\lambda\\) 使用更长的奖励序列；价值误差、采样方差和截断尾值共同影响估计，不能把 \\(\\lambda=1\\) 简单称为任意条件下无偏。",
-          "这里需要两个不同的布尔条件。bootstrap Mask \\(b_t=1-\\mathbf1[\\mathrm{terminated}_t]\\) 决定该转移是否还有任务内的后续价值；递推 Mask \\(c_t=1-\\mathbf1[\\mathrm{terminated}_t\\lor\\mathrm{truncated}_t]\\) 决定数组中的下一行是否仍属于同一回合。外部截断时 \\(b_t=1,\\ c_t=0\\)：保留旧回合最后状态的 V，但停止接入 reset 后的新回合优势。若 `terminated` 与 `truncated` 同时为真，以真正终止为准，两个 Mask 都为零。",
-          "采集器应为每条转移保存真实下一观测的估值 `next_value`，不能无条件用 value 数组向前错一位。自动 reset 时，下一行可能已经是新回合的初始状态；截断位置必须从接口提供的旧回合最终观测计算 `next_value`。对于 `[T,N]` 的向量化 rollout，每列独立递推。数组到达 T 只是本次估计的有限边界：令 \\(\\hat A_T=0\\) 来停止继续累加残差，最后一条非终止转移仍保留真实下一状态的 bootstrap，不应仅因批次收满就伪造 `terminated`。",
-          "计算 actor 与 critic 的训练目标时，先固定采样阶段的价值预测并停止梯度。常用 critic 目标为 \\(V_{\\mathrm{old}}(s_t)+\\hat A_t\\)，称为此处有限片段的 \\(\\lambda\\)-return；它与 actor 使用的优势共享同一边界约定。若为 actor 标准化优势，应在原始优势构造 critic 目标后另取副本，不能把标准化后的优势直接加回 V 作为回报。该片段只检查优势估计，不包含 PPO 的策略比率、多轮小批次优化或完整采样器。"
-        ],
-        "formula": "\\begin{aligned}b_t&=1-\\mathbf1[\\mathrm{terminated}_t],\\quad c_t=1-\\mathbf1[\\mathrm{terminated}_t\\lor\\mathrm{truncated}_t]\\\\\\delta_t&=r_t+\\gamma b_tV_{\\rm old}(s_{t+1})-V_{\\rm old}(s_t)\\\\\\hat A_t&=\\delta_t+\\gamma\\lambda c_t\\hat A_{t+1},\\quad\\hat A_T=0\\\\\\hat R_t^{\\lambda}&=\\hat A_t+V_{\\rm old}(s_t)\\end{aligned}",
-        "code": "import torch\n\n@torch.no_grad()\ndef gae(reward, value, next_value, terminated, truncated, gamma, lam):\n    # 每列是一条环境轨迹；next_value 来自各转移真实的下一观测。\n    assert reward.ndim == 2 and reward.shape[0] > 0  # [T, N]\n    assert all(x.shape == reward.shape for x in\n               (value, next_value, terminated, truncated))\n    assert terminated.dtype == truncated.dtype == torch.bool\n    assert 0 <= gamma <= 1 and 0 <= lam <= 1\n    # 真实终态不取尾值；where 也避免无效终态值的 0 * NaN。\n    bootstrap = torch.where(terminated, torch.zeros_like(next_value), next_value)\n    delta = reward + gamma * bootstrap - value\n    assert torch.isfinite(delta).all()\n    continuation = ~(terminated | truncated)\n    advantage = torch.zeros_like(reward)\n    future = torch.zeros_like(reward[0])  # 有限 rollout 之外不再累加 TD 残差。\n    for t in reversed(range(reward.shape[0])):\n        future = delta[t] + gamma * lam * continuation[t].to(value.dtype) * future\n        advantage[t] = future\n    return advantage, advantage + value  # critic 的 lambda-return 目标\n\ndef column(items):\n    return torch.tensor(items, dtype=torch.float64)[:, None]\n\n# t=1 外部截断，t=2 已经 reset 到新回合；t=3 真正终止。\nr, v = column([1, 2, 100, 3]), column([0.5, 1, 2, 3])\nnv = column([1, 10, 3, float(\"nan\")])\nv.requires_grad_()\nnv.requires_grad_()  # 输出目标仍应无梯度。\nterm = torch.tensor([[False], [False], [False], [True]])\ntrunc = torch.tensor([[False], [True], [False], [False]])\na, target = gae(r, v, nv, term, trunc, gamma=0.9, lam=0.5)\ntorch.testing.assert_close(a, column([5.9, 10, 100.7, 0]))\n# 改变 reset 后的奖励，前一个回合的优势不应改变。\nchanged = r.clone()\nchanged[2] = 10000\na_changed, _ = gae(changed, v, nv, term, trunc, 0.9, 0.5)\ntorch.testing.assert_close(a_changed[:2], a[:2])\n# lambda=0 只剩一步 TD 残差；lambda=1 得到分段 bootstrap 回报。\na0, _ = gae(r, v, nv, term, trunc, 0.9, 0.0)\ntorch.testing.assert_close(a0, column([1.4, 10, 100.7, 0]))\n_, target1 = gae(r, v, nv, term, trunc, 0.9, 1.0)\ntorch.testing.assert_close(target1, column([10.9, 11, 102.7, 3]))\n# 仅因 rollout 数组到尾部而停收集，无需伪造环境终止。\nno_end = torch.zeros((1, 1), dtype=torch.bool)\n_, tail = gae(column([1]), column([0.5]), column([10]),\n              no_end, no_end, 0.9, 0.95)\ntorch.testing.assert_close(tail, column([10]))\nassert not a.requires_grad and not target.requires_grad\nprint(\"GAE：终止、截断、跨回合隔离与 rollout 尾值检查通过。\")\n",
-        "codeExplanation": "第一段在 \\(t=1\\) 截断：真实末状态的价值 10 被保留，但 \\(t=2\\) 新回合的奖励 100 不会传回。\\(\\gamma=0.9\\)、\\(\\lambda=0.5\\) 时前两项优势为 5.9 和 10；把新回合奖励改成 10000 后两者保持不变。最后分别用 \\(\\lambda=0\\)、\\(\\lambda=1\\) 以及非终止 rollout 尾部验证递推和 bootstrap；真正终态的无效 `next_value` 用 where 安全排除。",
-        "focus": {
-          "kind": "易错",
-          "title": "允许截断状态 bootstrap，不允许优势穿过 reset",
-          "explanation": "同一个 done Mask 同时用于 TD 残差和 GAE 递推，会丢失截断尾值或串接两个回合。",
-          "check": "单独改变新回合奖励，旧回合优势必须不变；单独改变截断末状态价值，旧回合优势应按 \\(\\gamma\\) 与 \\(\\lambda\\) 的系数变化。"
-        },
-        "id": "added-0",
-        "lead": "优势是某动作价值相对当前状态价值的差，广义优势估计（GAE）用多步 TD 残差的加权和近似它。自举是否保留与残差递推能否跨过边界，是两种不同的 Mask 语义。下面先分清它们再写递推。",
-        "example": {
-          "title": "两条转移的 GAE 可以倒序手算",
-          "afterParagraph": 2,
-          "steps": [
-            "取同一回合连续两条转移，奖励为 [1,2]，价值估计为 \\(V(s_0)=0.5,V(s_1)=1\\)，第二条真正终止。令 γ=0.9、λ=0.5，真实终态不使用后继价值。",
-            "两个 TD 残差为 \\(\\delta_0=1+0.9\\times1-0.5=1.4\\) 与 \\(\\delta_1=2-1=1\\)。从片段末端令 \\(\\hat A_2=0\\)，倒序得到 \\(\\hat A_1=1\\)、\\(\\hat A_0=1.4+0.9\\times0.5\\times1=1.85\\)。",
-            "若某条转移是外部截断，仍要用该回合真实末观测的 V 构造它的 δ；但下一数组行若已是新回合，递推 Mask c 必须为零，不能再接入那个回合的优势。"
-          ],
-          "conclusion": "先在每条真实转移上算 TD 残差，再在同一回合内倒序组合。是否保留 bootstrap 与是否继续跨行递推，必须分开决定。"
-        }
-      },
-      {
-        "title": "让数值与张量操作遵循同一语义",
-        "body": [
-          "reward、`next_value`、`terminated` 和 `truncated` 常为 `[B]`，标志应保持布尔类型并严格对应每条转移。若其中一个变成 `[B,1]`，与 `[B]` 相加可能广播成 `[B,B]`，产生每条奖励与所有下一价值的交叉组合。损失仍能成为标量，因此需在计算 target 前后断言精确形状。",
-          "终止位置乘零不一定能清理非有限 `next_value`：\\(0\\times\\mathrm{NaN}\\) 仍是 NaN。如果终态没有合法价值输入，应在求值或组合前用安全选择排除，或用明确的有限占位值。数学里写 \\((1-d)V\\) 的边界含义，落到浮点实现还需要检查值域与无效样本。",
-          "奖励缩放、折扣、bootstrap 估计来源与终止定义都应写入训练配置。比较 critic loss 前先确认它们一致，否则目标尺度不同，loss 大小没有直接可比性。记录 target 的均值、分位数和按终止类型分组统计，有助于识别截断误处理或 reset 观测混入。"
-        ],
-        "id": "5",
-        "lead": "一条转移包含当前行为之后的奖励、后继状态价值和结束标志。批量张量的各行必须保持这份一一对应，否则广播可能组合成不存在的转移。数值计算应先服从这套样本语义。"
-      },
-      {
-        "title": "把 Bellman 计算与算法保证分开",
-        "body": [
-          "正确实现 TD 标签只证明局部计算与已声明目标一致，不保证 critic 收敛、更不保证策略提高。函数逼近、off-policy 数据、bootstrap 的组合可能带来困难；目标网络、采样分布与优化设置会影响实际稳定性。不要把 Bellman 等式当成任意神经网络训练都正确的证明。",
-          "学习时先做 \\(\\gamma=0\\)、全终止、无终止、单步片段和带尾值片段等可手算情况，再检查梯度阻断和形状。最后才放入真实 rollout，核对环境结束标志和最终观测。一个能训练下降的 value loss 可能是在拟合错误 target，所以训练曲线不能替代这些边界检查。",
-          "代码分别计算真正终止与外部截断的目标，观察 bootstrap 项是否保留。阅读 actor-critic 或离线价值算法时，可以沿这条边界继续追踪策略评估、数据来源与重要性校正，避免把所有 done 都解释为后续价值为零。",
-          "从奖励到回报，再到价值和 Bellman 递推，每一步都在定义对未来结果的不同概括。TD、GAE 与边界处理只有回到这些定义才有意义；计算局部目标正确并不自动证明策略优化成功。"
-        ],
-        "id": "6",
-        "lead": "方程定义了理想价值应满足的关系，神经网络优化则是在有限数据上寻找近似解。分开这两层问题，可以明确小型数值验证能够支持哪些结论，以及哪些稳定性仍需完整训练证据。"
       }
     ],
     "shapes": [
@@ -895,6 +865,16 @@
     ],
     "knowledgeChecks": [
       {
+        "question": "只把选右的概率从 0.2 调到 0.4。一步任务中哪些 Q 改变？V 呢？",
+        "answer": [
+          "奖励固定且立刻结束，两个 Q 都不变，V 由 1 升到 1.5。多步任务里，未来策略改变也可能改变当前 Q。"
+        ],
+        "codeFocus": "用两个 Q 的加权平均检查。",
+        "acceptance": [
+          "说明为什么一步终止是关键。"
+        ]
+      },
+      {
         "question": "为什么 `terminated|truncated` 适合 reset，却未必适合 TD target？",
         "answer": [
           "两种情况都可能结束本次收集并需要环境重置，但其任务语义不同。真正终态没有该任务的后续价值；外部截断只是未继续观察，仍可用末状态估计补齐。因此 reset 的操作条件与价值目标的数学边界不能直接共用。",
@@ -943,7 +923,77 @@
       "真正终止取消 bootstrap，外部截断通常保留 bootstrap，但需要真实的最后观测。",
       "回合 reset 的边界与价值 bootstrap 的边界不同，多步回报还要正确处理幂次和跨回合断开。"
     ],
-    "lead": "奖励评价一次转移的结果，回报累计从当前时刻开始的未来奖励，价值函数则对给定状态或动作后的回报取策略条件下的期望。Bellman 方程把当前价值写成即时奖励与后继价值的期望，从而建立跨时间递推。本章先认识这些不同对象，再构造 TD、多步回报与优势估计，最后明确终止、截断和求导边界。"
+    "lead": "回到左右两个候选。旧策略每五次约有一次选右。这次选右得了 3 分，是否说明这幅画面值 3 分？换成另一个动作，还能期待多少分？",
+    "advancedSections": [
+      {
+        "title": "多步回报、尾值与递推边界",
+        "body": [
+          "一段长度 n 的采样片段如果尚未真正终止，回报可写成 n 步奖励加 \\(\\gamma^nV(s_{t+n})\\)。代码倒序从 bootstrap 尾值开始，每处理一个奖励就乘一次 \\(\\gamma\\)。尾值不是再加一条即时奖励，也不能只乘一次 \\(\\gamma\\)；片段长短改变时，幂次错误会形成系统性偏差。",
+          "真正终止片段的尾值为零，外部切片的尾值则来自正确最后状态的估计。对于带多个回合的数组，不能把下一个回合的奖励继续递推到上一个回合。每个环境有自己的结束边界；Batch 维度和时间维度都需要明确，Padding 也不能参与真实回报累计。",
+          "优势估计如 GAE 把多个 TD 残差按 \\(\\gamma\\lambda\\) 加权，用于折中估计误差与方差。其 bootstrap Mask 与跨回合递推 Mask 可能不同：截断边界可以对旧回合末状态 bootstrap，但优势递推不能穿到 reset 后的新回合。下一节用递推公式与可运行代码具体区分这两个作用。"
+        ],
+        "formula": "G_t^{(n)}=\\sum_{j=0}^{n-1}\\gamma^j r_{t+j}+\\gamma^nV(s_{t+n})",
+        "focus": {
+          "kind": "常用",
+          "title": "分开保存 bootstrap 与递推连续性",
+          "explanation": "截断时允许末状态估值，不意味着可以把下一回合的奖励或优势接进来。",
+          "check": "用两个相邻短回合手算多步回报，分别检查尾值、\\(\\gamma\\) 幂次和 reset 后的断开位置。"
+        },
+        "id": "4",
+        "lead": "n 步回报将已观察的若干奖励与尚未结束部分的尾值连接起来。递推长度决定折扣次数，终止边界决定尾值是否存在。下面沿一个片段从末端倒推，避免将尾值误作额外即时奖励。"
+      },
+      {
+        "title": "GAE：TD 残差的递推与两个 Mask",
+        "body": [
+          "优势 \\(A^\\pi(s,a)=Q^\\pi(s,a)-V^\\pi(s)\\) 衡量动作相对于当前状态平均行为的改进。GAE 使用采样轨迹上的 TD 残差 \\(\\delta_t=r_t+\\gamma b_tV(s_{t+1})-V(s_t)\\) 估计优势，把相邻残差按 \\(\\gamma\\lambda\\) 递减加权。向后递推只需保存下一时刻的一个累计量；\\(\\lambda=0\\) 时只使用一步 TD 残差，\\(\\lambda=1\\) 时在连续片段内展开为带尾值回报减去当前 V。较小 \\(\\lambda\\) 通常更依赖 critic，较大 \\(\\lambda\\) 使用更长的奖励序列；价值误差、采样方差和截断尾值共同影响估计，不能把 \\(\\lambda=1\\) 简单称为任意条件下无偏。",
+          "这里需要两个不同的布尔条件。bootstrap Mask \\(b_t=1-\\mathbf1[\\mathrm{terminated}_t]\\) 决定该转移是否还有任务内的后续价值；递推 Mask \\(c_t=1-\\mathbf1[\\mathrm{terminated}_t\\lor\\mathrm{truncated}_t]\\) 决定数组中的下一行是否仍属于同一回合。外部截断时 \\(b_t=1,\\ c_t=0\\)：保留旧回合最后状态的 V，但停止接入 reset 后的新回合优势。若 `terminated` 与 `truncated` 同时为真，以真正终止为准，两个 Mask 都为零。",
+          "采集器应为每条转移保存真实下一观测的估值 `next_value`，不能无条件用 value 数组向前错一位。自动 reset 时，下一行可能已经是新回合的初始状态；截断位置必须从接口提供的旧回合最终观测计算 `next_value`。对于 `[T,N]` 的向量化 rollout，每列独立递推。数组到达 T 只是本次估计的有限边界：令 \\(\\hat A_T=0\\) 来停止继续累加残差，最后一条非终止转移仍保留真实下一状态的 bootstrap，不应仅因批次收满就伪造 `terminated`。",
+          "计算 actor 与 critic 的训练目标时，先固定采样阶段的价值预测并停止梯度。常用 critic 目标为 \\(V_{\\mathrm{old}}(s_t)+\\hat A_t\\)，称为此处有限片段的 \\(\\lambda\\)-return；它与 actor 使用的优势共享同一边界约定。若为 actor 标准化优势，应在原始优势构造 critic 目标后另取副本，不能把标准化后的优势直接加回 V 作为回报。该片段只检查优势估计，不包含 PPO 的策略比率、多轮小批次优化或完整采样器。"
+        ],
+        "formula": "\\begin{aligned}b_t&=1-\\mathbf1[\\mathrm{terminated}_t],\\quad c_t=1-\\mathbf1[\\mathrm{terminated}_t\\lor\\mathrm{truncated}_t]\\\\\\delta_t&=r_t+\\gamma b_tV_{\\rm old}(s_{t+1})-V_{\\rm old}(s_t)\\\\\\hat A_t&=\\delta_t+\\gamma\\lambda c_t\\hat A_{t+1},\\quad\\hat A_T=0\\\\\\hat R_t^{\\lambda}&=\\hat A_t+V_{\\rm old}(s_t)\\end{aligned}",
+        "code": "import torch\n\n@torch.no_grad()\ndef gae(reward, value, next_value, terminated, truncated, gamma, lam):\n    # 每列是一条环境轨迹；next_value 来自各转移真实的下一观测。\n    assert reward.ndim == 2 and reward.shape[0] > 0  # [T, N]\n    assert all(x.shape == reward.shape for x in\n               (value, next_value, terminated, truncated))\n    assert terminated.dtype == truncated.dtype == torch.bool\n    assert 0 <= gamma <= 1 and 0 <= lam <= 1\n    # 真实终态不取尾值；where 也避免无效终态值的 0 * NaN。\n    bootstrap = torch.where(terminated, torch.zeros_like(next_value), next_value)\n    delta = reward + gamma * bootstrap - value\n    assert torch.isfinite(delta).all()\n    continuation = ~(terminated | truncated)\n    advantage = torch.zeros_like(reward)\n    future = torch.zeros_like(reward[0])  # 有限 rollout 之外不再累加 TD 残差。\n    for t in reversed(range(reward.shape[0])):\n        future = delta[t] + gamma * lam * continuation[t].to(value.dtype) * future\n        advantage[t] = future\n    return advantage, advantage + value  # critic 的 lambda-return 目标\n\ndef column(items):\n    return torch.tensor(items, dtype=torch.float64)[:, None]\n\n# t=1 外部截断，t=2 已经 reset 到新回合；t=3 真正终止。\nr, v = column([1, 2, 100, 3]), column([0.5, 1, 2, 3])\nnv = column([1, 10, 3, float(\"nan\")])\nv.requires_grad_()\nnv.requires_grad_()  # 输出目标仍应无梯度。\nterm = torch.tensor([[False], [False], [False], [True]])\ntrunc = torch.tensor([[False], [True], [False], [False]])\na, target = gae(r, v, nv, term, trunc, gamma=0.9, lam=0.5)\ntorch.testing.assert_close(a, column([5.9, 10, 100.7, 0]))\n# 改变 reset 后的奖励，前一个回合的优势不应改变。\nchanged = r.clone()\nchanged[2] = 10000\na_changed, _ = gae(changed, v, nv, term, trunc, 0.9, 0.5)\ntorch.testing.assert_close(a_changed[:2], a[:2])\n# lambda=0 只剩一步 TD 残差；lambda=1 得到分段 bootstrap 回报。\na0, _ = gae(r, v, nv, term, trunc, 0.9, 0.0)\ntorch.testing.assert_close(a0, column([1.4, 10, 100.7, 0]))\n_, target1 = gae(r, v, nv, term, trunc, 0.9, 1.0)\ntorch.testing.assert_close(target1, column([10.9, 11, 102.7, 3]))\n# 仅因 rollout 数组到尾部而停收集，无需伪造环境终止。\nno_end = torch.zeros((1, 1), dtype=torch.bool)\n_, tail = gae(column([1]), column([0.5]), column([10]),\n              no_end, no_end, 0.9, 0.95)\ntorch.testing.assert_close(tail, column([10]))\nassert not a.requires_grad and not target.requires_grad\nprint(\"GAE：终止、截断、跨回合隔离与 rollout 尾值检查通过。\")\n",
+        "codeExplanation": "第一段在 \\(t=1\\) 截断：真实末状态的价值 10 被保留，但 \\(t=2\\) 新回合的奖励 100 不会传回。\\(\\gamma=0.9\\)、\\(\\lambda=0.5\\) 时前两项优势为 5.9 和 10；把新回合奖励改成 10000 后两者保持不变。最后分别用 \\(\\lambda=0\\)、\\(\\lambda=1\\) 以及非终止 rollout 尾部验证递推和 bootstrap；真正终态的无效 `next_value` 用 where 安全排除。",
+        "focus": {
+          "kind": "易错",
+          "title": "允许截断状态 bootstrap，不允许优势穿过 reset",
+          "explanation": "同一个 done Mask 同时用于 TD 残差和 GAE 递推，会丢失截断尾值或串接两个回合。",
+          "check": "单独改变新回合奖励，旧回合优势必须不变；单独改变截断末状态价值，旧回合优势应按 \\(\\gamma\\) 与 \\(\\lambda\\) 的系数变化。"
+        },
+        "id": "added-0",
+        "lead": "优势是某动作价值相对当前状态价值的差，广义优势估计（GAE）用多步 TD 残差的加权和近似它。自举是否保留与残差递推能否跨过边界，是两种不同的 Mask 语义。下面先分清它们再写递推。",
+        "example": {
+          "title": "两条转移的 GAE 可以倒序手算",
+          "afterParagraph": 2,
+          "steps": [
+            "取同一回合连续两条转移，奖励为 [1,2]，价值估计为 \\(V(s_0)=0.5,V(s_1)=1\\)，第二条真正终止。令 γ=0.9、λ=0.5，真实终态不使用后继价值。",
+            "两个 TD 残差为 \\(\\delta_0=1+0.9\\times1-0.5=1.4\\) 与 \\(\\delta_1=2-1=1\\)。从片段末端令 \\(\\hat A_2=0\\)，倒序得到 \\(\\hat A_1=1\\)、\\(\\hat A_0=1.4+0.9\\times0.5\\times1=1.85\\)。",
+            "若某条转移是外部截断，仍要用该回合真实末观测的 V 构造它的 δ；但下一数组行若已是新回合，递推 Mask c 必须为零，不能再接入那个回合的优势。"
+          ],
+          "conclusion": "先在每条真实转移上算 TD 残差，再在同一回合内倒序组合。是否保留 bootstrap 与是否继续跨行递推，必须分开决定。"
+        }
+      },
+      {
+        "title": "让数值与张量操作遵循同一语义",
+        "body": [
+          "reward、`next_value`、`terminated` 和 `truncated` 常为 `[B]`，标志应保持布尔类型并严格对应每条转移。若其中一个变成 `[B,1]`，与 `[B]` 相加可能广播成 `[B,B]`，产生每条奖励与所有下一价值的交叉组合。损失仍能成为标量，因此需在计算 target 前后断言精确形状。",
+          "终止位置乘零不一定能清理非有限 `next_value`：\\(0\\times\\mathrm{NaN}\\) 仍是 NaN。如果终态没有合法价值输入，应在求值或组合前用安全选择排除，或用明确的有限占位值。数学里写 \\((1-d)V\\) 的边界含义，落到浮点实现还需要检查值域与无效样本。",
+          "奖励缩放、折扣、bootstrap 估计来源与终止定义都应写入训练配置。比较 critic loss 前先确认它们一致，否则目标尺度不同，loss 大小没有直接可比性。记录 target 的均值、分位数和按终止类型分组统计，有助于识别截断误处理或 reset 观测混入。"
+        ],
+        "id": "5",
+        "lead": "一条转移包含当前行为之后的奖励、后继状态价值和结束标志。批量张量的各行必须保持这份一一对应，否则广播可能组合成不存在的转移。数值计算应先服从这套样本语义。"
+      },
+      {
+        "title": "把 Bellman 计算与算法保证分开",
+        "body": [
+          "正确实现 TD 标签只证明局部计算与已声明目标一致，不保证 critic 收敛、更不保证策略提高。函数逼近、off-policy 数据、bootstrap 的组合可能带来困难；目标网络、采样分布与优化设置会影响实际稳定性。不要把 Bellman 等式当成任意神经网络训练都正确的证明。",
+          "学习时先做 \\(\\gamma=0\\)、全终止、无终止、单步片段和带尾值片段等可手算情况，再检查梯度阻断和形状。最后才放入真实 rollout，核对环境结束标志和最终观测。一个能训练下降的 value loss 可能是在拟合错误 target，所以训练曲线不能替代这些边界检查。",
+          "代码分别计算真正终止与外部截断的目标，观察 bootstrap 项是否保留。阅读 actor-critic 或离线价值算法时，可以沿这条边界继续追踪策略评估、数据来源与重要性校正，避免把所有 done 都解释为后续价值为零。",
+          "从奖励到回报，再到价值和 Bellman 递推，每一步都在定义对未来结果的不同概括。TD、GAE 与边界处理只有回到这些定义才有意义；计算局部目标正确并不自动证明策略优化成功。"
+        ],
+        "id": "6",
+        "lead": "方程定义了理想价值应满足的关系，神经网络优化则是在有限数据上寻找近似解。分开这两层问题，可以明确小型数值验证能够支持哪些结论，以及哪些稳定性仍需完整训练证据。"
+      }
+    ]
   },
   {
     "id": "policy-gradient",

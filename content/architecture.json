@@ -1088,9 +1088,7 @@
     ],
     "prerequisites": [
       "attention",
-      "residual",
-      "normalization",
-      "embeddings"
+      "mlp"
     ],
     "objectives": [
       "独立写出一个 Pre-Norm Transformer Block。",
@@ -1185,7 +1183,8 @@
       "pitfall-2": "question-3",
       "pitfall-3": "section-encoder-decoder-families",
       "pitfall-4": "section-cost-and-inference"
-    }
+    },
+    "introLabId": "visibility-mask"
   },
   {
     "id": "embeddings",

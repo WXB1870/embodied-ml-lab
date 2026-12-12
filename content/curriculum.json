@@ -1,7 +1,8 @@
 {
   "release": "Embodied ML Lab · 具身智能与大模型算法研发",
-  "reviewedAt": "2026-11-24",
+  "reviewedAt": "2026-12-12",
   "sourceFiles": [
+    "first-policy",
     "transformer-multimodal",
     "generative-modeling",
     "embodied-policy",
@@ -9,90 +10,116 @@
     "robot-agent-core",
     "appendix"
   ],
-  "scope": "学院派理论推导 + PyTorch 工程实现 + 面试手撕训练营，并以 Robot Agent 自主决策与技能系统作为第六个主干模块。",
+  "scope": "从一条示范出发，学习视觉语言表示、动作生成、奖励优化和机器人任务执行。",
   "criteria": [
     "公式推导能够对应到张量操作和代码。",
     "核心算法提供可运行 PyTorch 实现与边界测试。",
     "课程以现代 Transformer、生成模型、具身策略与后训练为主线。",
     "MLP 与 CNN 作为网络和视觉表征基础课程进入主干，不折叠为附录速查。",
-    "Robot Agent 作为第六个核心模块，与其他主干课程共用标准理论阅读路由；该模块只提供系统架构理论，不设置编程实现或手撕练习。"
+    "Robot Agent 作为第七个核心模块，与其他主干课程共用标准理论阅读路由；该模块只提供系统架构理论，不设置编程实现或手撕练习。"
   ],
   "modules": [
     {
       "id": "network-foundations",
-      "name": "网络基础与视觉表征",
-      "short": "网络基础与视觉表征",
-      "desc": "从张量与 MLP 建立神经网络的计算基础，再理解卷积、空间采样与感受野，为视觉编码器和具身策略提供基础。",
+      "name": "从示教到神经网络",
+      "short": "从示教到神经网络",
+      "desc": "怎样从几条示范学出下一步位移？",
       "lessons": [
         "tensor",
+        "linear-policy",
         "mlp",
+        "probability"
+      ],
+      "further": []
+    },
+    {
+      "id": "vision",
+      "name": "图像与空间位置",
+      "short": "图像与空间位置",
+      "desc": "模型看到了盒子，能找到它的位置吗？",
+      "lessons": [
+        "vision-preprocessing",
         "cnn-receptive-field"
-      ]
+      ],
+      "further": []
     },
     {
       "id": "transformers",
-      "name": "现代 Transformer 与多模态骨干",
-      "short": "Transformer 与多模态骨干",
-      "desc": "从注意力、位置编码与序列掩码，到增量解码和视觉语言对齐。",
+      "name": "Transformer 与多模态",
+      "short": "Transformer 与多模态",
+      "desc": "换一句指令，模型会看向另一件商品吗？",
       "lessons": [
         "attention",
+        "transformer",
         "rope",
         "norm-ffn",
         "masking-autoregressive",
-        "kv-cache",
-        "multimodal"
-      ]
-    },
-    {
-      "id": "generative",
-      "name": "生成模型与连续时间建模",
-      "short": "生成模型与连续时间建模",
-      "desc": "从潜变量与离散扩散，到连续时间动力学、流匹配和生成骨干。",
-      "lessons": [
-        "vae",
-        "diffusion",
-        "score-sde",
-        "flow-matching",
-        "dit-adaln"
+        "multimodal",
+        "kv-cache"
+      ],
+      "further": [
+        "kv-cache"
       ]
     },
     {
       "id": "policies",
-      "name": "具身策略架构与动作建模",
-      "short": "具身策略与动作建模",
-      "desc": "行为克隆、动作时间结构、生成式动作策略与 VLA 模型架构。",
+      "name": "模仿学习与闭环执行",
+      "short": "模仿学习与闭环执行",
+      "desc": "离线误差很小，机器人为什么还会抓偏？",
       "lessons": [
         "behavior-cloning",
-        "action-chunking",
+        "action-representation",
+        "action-chunking"
+      ],
+      "further": []
+    },
+    {
+      "id": "generative",
+      "name": "生成模型与 VLA",
+      "short": "生成模型与 VLA",
+      "desc": "两条路都能绕过去，为什么模型偏要走中间？",
+      "lessons": [
+        "flow-matching",
+        "diffusion",
+        "vae",
         "generative-policy",
-        "vla-architecture"
+        "vla-architecture",
+        "score-sde",
+        "dit-adaln"
+      ],
+      "further": [
+        "score-sde",
+        "dit-adaln"
       ]
     },
     {
       "id": "posttraining",
-      "name": "高效微调与后训练对齐",
-      "short": "高效微调与后训练对齐",
-      "desc": "参数高效微调、策略梯度、偏好与相对优势优化，以及生成式策略的后训练。",
+      "name": "微调与奖励学习",
+      "short": "微调与奖励学习",
+      "desc": "只有执行结果，怎样改善下一次选择？",
       "lessons": [
         "lora",
+        "returns-bellman",
         "policy-gradient",
         "ppo",
         "dpo-grpo",
         "generative-post-training"
-      ]
+      ],
+      "further": []
     },
     {
       "id": "robot-agent",
       "name": "具身智能体与技能编排",
       "short": "具身智能体与技能编排",
-      "desc": "主循环与运行时 → 技能调度与更新 → 规划与记忆 → 监控与恢复 → RAX 集成验收。",
+      "desc": "夹爪闭合了，凭什么判断任务已经完成？",
       "lessons": [
         "agent-architecture",
         "skill-orchestration",
         "planning-memory",
         "closed-loop-recovery",
         "agent-evaluation"
-      ]
+      ],
+      "further": []
     },
     {
       "id": "appendix",
@@ -286,7 +313,7 @@
     "tensor": "张量操作、广播机制与 einsum 语义",
     "mlp": "MLP：结构、前向与反向传播",
     "cnn-receptive-field": "CNN：卷积计算与感受野",
-    "attention": "注意力机制：MHA、MQA 与 GQA",
+    "attention": "按指令读取信息与多头注意力",
     "rope": "旋转位置编码 RoPE 与长度外推",
     "norm-ffn": "现代归一化与激活：RMSNorm 与 SwiGLU",
     "masking-autoregressive": "序列掩码与标签对齐",
@@ -295,16 +322,16 @@
     "vae": "潜变量模型与 VAE",
     "diffusion": "Diffusion：DDPM 与 DDIM",
     "score-sde": "Score、SDE 与概率流 ODE",
-    "flow-matching": "Flow Matching 与 Rectified Flow",
+    "flow-matching": "Flow Matching 与速度回归",
     "dit-adaln": "DiT 与 AdaLN-Zero",
     "behavior-cloning": "行为克隆与协变量偏移",
     "action-chunking": "Action Chunking、Temporal Ensembling 与 RTC",
     "generative-policy": "ACT、Diffusion Policy 与 Flow Policy",
     "vla-architecture": "VLA：视觉语言骨干与动作专家",
     "lora": "LoRA 与参数高效微调",
-    "policy-gradient": "REINFORCE 与连续动作概率",
-    "ppo": "PPO 与 Actor-Critic",
-    "dpo-grpo": "DPO 与 GRPO",
+    "policy-gradient": "策略梯度与 Actor–Critic",
+    "ppo": "PPO 的概率比、裁剪与 GAE",
+    "dpo-grpo": "DPO 的偏好对与 GRPO 的组内奖励",
     "matrix-grad": "线性代数与矩阵求导",
     "activation-init": "激活与初始化",
     "autograd": "PyTorch 自动微分",
@@ -317,6 +344,77 @@
     "mixed-precision": "混合精度",
     "memory-checkpointing": "显存与重计算",
     "distributed-training": "DDP 与全局统计",
-    "training-diagnostics": "训练诊断"
+    "training-diagnostics": "训练诊断",
+    "linear-policy": "从两条示教学出一个线性策略",
+    "probability": "从打分到概率、期望与损失",
+    "transformer": "把注意力接成完整的 Transformer",
+    "vision-preprocessing": "图像预处理与目标坐标",
+    "action-representation": "状态、动作与归一化",
+    "returns-bellman": "从一次奖励到 V、Q 与优势",
+    "generative-post-training": "生成式策略的后训练"
+  },
+  "subjectIndex": {
+    "网络基础与视觉表征": [
+      "tensor",
+      "mlp",
+      "cnn-receptive-field",
+      "linear-policy",
+      "probability",
+      "vision-preprocessing"
+    ],
+    "现代 Transformer 与多模态骨干": [
+      "attention",
+      "rope",
+      "norm-ffn",
+      "masking-autoregressive",
+      "kv-cache",
+      "multimodal",
+      "transformer"
+    ],
+    "生成模型与连续时间建模": [
+      "vae",
+      "diffusion",
+      "score-sde",
+      "flow-matching",
+      "dit-adaln"
+    ],
+    "具身策略架构与动作建模": [
+      "behavior-cloning",
+      "action-chunking",
+      "generative-policy",
+      "vla-architecture",
+      "action-representation"
+    ],
+    "高效微调与后训练对齐": [
+      "lora",
+      "policy-gradient",
+      "ppo",
+      "dpo-grpo",
+      "generative-post-training",
+      "returns-bellman"
+    ],
+    "具身智能体与技能编排": [
+      "agent-architecture",
+      "skill-orchestration",
+      "planning-memory",
+      "closed-loop-recovery",
+      "agent-evaluation"
+    ]
+  },
+  "movedSections": {
+    "policy-gradient": {
+      "7": [
+        "ppo",
+        "ppo-1"
+      ],
+      "8": [
+        "ppo",
+        "ppo-2"
+      ],
+      "9": [
+        "ppo",
+        "ppo-3"
+      ]
+    }
   }
 }

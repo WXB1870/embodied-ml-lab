@@ -605,7 +605,7 @@
     "id": "probability",
     "number": 3,
     "module": "foundations",
-    "title": "概率、统计与训练目标",
+    "title": "从打分到概率、期望与损失",
     "subtitle": "理解 MSE、交叉熵和 KL 分别在要求模型做什么。",
     "minutes": 95,
     "tags": [
@@ -615,7 +615,7 @@
     ],
     "prerequisites": [
       "tensor",
-      "matrix-grad"
+      "linear-policy"
     ],
     "objectives": [
       "用条件分布描述给定图像和指令后的动作选择",
@@ -624,6 +624,22 @@
     ],
     "why": "VLA 既可能输出离散 token，也可能生成连续动作。看清输出分布与训练目标，才能判断该用回归头、分类头还是生成式动作头。",
     "sections": [
+      {
+        "id": "two-actions",
+        "title": "从两个分数取出被选动作的概率",
+        "lead": "设模型给左、右打分 [ln 4, 0]。分数可以为负，也不必加起来等于 1。先取指数得到 [4,1]，再除以总和 5。",
+        "body": [
+          "左侧的概率是 0.8，右侧是 0.2。示范这次选择右侧，取下标 1 得到 0.2。用负对数打分，代价约 1.609。如果模型改为给右侧 0.8，代价就降到约 0.223。",
+          "一次结果只能告诉我们选择了哪边。若左侧总得 0.5 分、右侧总得 3 分，按当前分布重复抽样，平均得分会趋近 0.8 × 0.5 + 0.2 × 3 = 1。这就是对动作求期望。下一阶段会用相同的加权和读取图像信息。"
+        ],
+        "formula": "p_i=\\frac{\\exp z_i}{\\sum_j\\exp z_j},\\qquad L=-\\log p_{\\rm chosen}",
+        "code": "import torch\nscores = torch.tensor([[4., 1.], [1., 4.]]).log()\nlogp = scores.log_softmax(dim=-1)\nchoice = torch.tensor([[1], [0]])\nprint(logp.exp())\nprint(-logp.gather(-1, choice).mean())",
+        "codeExplanation": "两行各代表一次选择。最后一维有两个候选，先在行内归一化，再按选择取值。两次都选了低概率项，平均损失约 1.609。",
+        "predict": {
+          "ask": "给左右分数都加 10，右侧的概率会变吗？",
+          "answer": "不会。两个指数都乘上了 exp(10)，这个因子在分子和分母中约掉了。分数之差不变，概率仍是 0.2。"
+        }
+      },
       {
         "title": "条件变量与学习目标",
         "body": [
@@ -635,43 +651,25 @@
         "lead": "随机变量是随随机结果取值的量，条件变量是预测时已观察到的信息，目标变量是仍需预测的结果。条件分布描述在这些已知信息下目标怎样分布。先划定信息边界，才能判断哪些不确定性可被改进模型消除。"
       },
       {
-        "id": "bayes-conditioning",
-        "title": "联合分布、边缘化与贝叶斯更新",
+        "title": "logits、Softmax 和交叉熵的职责",
         "body": [
-          "条件分布来自同一个联合分布的不同分解。对离散变量 X、Y，有 \\(p(x,y)=p(y\\mid x)p(x)=p(x\\mid y)p(y)\\)。在 \\(p(x)>0\\) 的位置，把两种分解相等并除以 \\(p(x)\\)，得到贝叶斯公式；其中分母由对所有可能的 y 求和得到。连续变量将求和换为积分，公式中的 p 是相对于相应坐标测度的密度。概率为零的条件事件需要更谨慎的条件分布定义，不能直接进行 0/0 运算。",
-          "先验 \\(p(y)\\) 表示观察当前 x 以前对 Y 的分布；似然 \\(p(x\\mid y)\\) 衡量不同 y 对当前观测的解释；后验 \\(p(y\\mid x)\\) 是更新后的分布。把似然看成 y 的函数时，它通常没有在 y 上归一化，所以不能把似然曲线直接称为后验。监督分类器可以直接参数化 \\(p_\\theta(y\\mid x)\\)，无需显式训练 \\(p(x\\mid y)\\)，但其预测仍取决于训练样本隐含的类别比例。",
-          "条件变量还可以是历史 h、任务 c 或潜变量 z。边缘化 \\(p(a\\mid c)=\\int p(a\\mid z,c)p(z\\mid c)\\,dz\\) 保留潜变量的不确定性；将 z 直接替换为其均值通常得到另一个模型，因为非线性函数的期望不等于均值处的函数值。这一差别将在 [潜变量与变分推断](#/learn/latent-variable-models) 和 [部分观测](#/learn/partial-observability) 中再次出现。"
+          "logits 是未归一化的实数分数，不要求非负，也不要求和为 1。Softmax 把分数映射成类别概率：\\(p_k=\\frac{\\exp(z_k)}{\\sum_j\\exp(z_j)}\\)。给所有 logits 加同一常数不改变概率，说明可辨识的是类别间相对差异。对单个正确类别 y，交叉熵为 \\(-\\log p_y\\)；框架的 CrossEntropyLoss 直接接收 logits，内部采用稳定的对数归一化。",
+          "把 \\(-\\log p_y\\) 对 logits 求导时，log 的 \\(\\frac1{p_y}\\) 与 Softmax 导数中的 \\(p_y\\) 抵消，得到 \\(p-\\operatorname{one\\_hot}(y)\\)。所以即使模型极度自信地预测错类，正确类的 logit 梯度仍可接近 −1；不能仅凭“Softmax 饱和”就断言交叉熵的 logit 梯度消失。二阶导为 \\(\\operatorname{diag}(p)-pp^\\top\\)，公共平移方向的曲率为零，呼应了所有 logits 同加常数不改变概率。这个结论针对 logits；传回早层的梯度还要乘模型 Jacobian，仍可能因其他环节变小。",
+          "先 Softmax 再传给 CrossEntropyLoss，会把概率再次当作 logits，改变目标与梯度。类别索引通常是 [B] 的 long，而模型输出为 [B,C]；对序列输出 [B,T,C]，要重排或展平到损失 API 所要求的类别轴。目标也可以是概率分布，但形状、dtype、权重与忽略标签的规则需要按对应输入形式核对，不能混用。",
+          "标签平滑把原本集中在正确类别上的目标质量分配一部分给其他类别，因此改变训练目标分布；它不是仅在推理时改变温度。两者都可能影响置信度，但作用阶段、梯度与实验解释不同。比较时应说明平滑强度及目标的构造方式，避免把所有概率变平都视为同一种校准。"
         ],
-        "formula": "p(y\\mid x)=\\frac{p(x\\mid y)p(y)}{\\sum_{y^\\prime}p(x\\mid y^\\prime)p(y^\\prime)},\\qquad p(x)=\\sum_y p(x,y)",
-        "code": "import math\n\ndef posterior(prior, positive_if_contact=0.9, positive_if_no_contact=0.2):\n    evidence = prior * positive_if_contact + (1-prior) * positive_if_no_contact\n    if evidence <= 0:\n        raise ValueError(\"conditioning event must have positive probability\")\n    return prior * positive_if_contact / evidence\n\nassert math.isclose(posterior(0.1), 1/3)\nassert math.isclose(posterior(0.5), 9/11)\nprint(\"posterior under two priors:\", posterior(0.1), posterior(0.5))",
-        "codeExplanation": "保持两种报警条件概率不变，只改变类别先验，检查贝叶斯分母如何改变后验。这里的数字是构造算例，不是传感器性能数据。",
-        "lead": "联合分布描述多个变量同时取值的规律，边缘化是将暂不关心的变量求和或积分，条件化是使用已知信息缩小所讨论的分布。贝叶斯公式连接这些操作：用观测对原有分布重新加权，得到观测后的分布。",
-        "codeKind": "runnable",
+        "formula": "\\ell(z,y)=\\log\\sum_j e^{z_j}-z_y,\\qquad \\frac{\\partial\\ell}{\\partial z_k}=p_k-\\mathbf1[k=y]",
         "example": {
-          "title": "传感器报警，为什么接触概率不是 0.9",
-          "afterParagraph": 2,
+          "title": "从 logits 手算分类损失",
           "steps": [
-            "设接触事件 Y=1 的先验概率为 0.1，传感器在有接触时报警的概率为 0.9，在无接触时报警的概率为 0.2。先求两种产生报警的联合概率：\\(0.1\\times0.9=0.09\\) 与 \\(0.9\\times0.2=0.18\\)。",
-            "报警总概率为 \\(0.09+0.18=0.27\\)。已经知道发生报警后，接触的后验概率为 \\(0.09/0.27=1/3\\)，而不是传感器的条件报警概率 0.9。",
-            "若接触先验变成 0.5，且两类条件报警概率确实保持不变，同样计算得到 \\(0.45/(0.45+0.10)=9/11\\)。先验、似然和后验分别处在计算的不同位置。"
+            "取两类 \\(\\mathrm{logits}=[0,\\log3]\\)，Softmax 为 \\([\\tfrac14,\\tfrac34]\\)。",
+            "若正确类别是第二类，交叉熵为 \\(-\\log\\frac34\\approx0.28768\\)。",
+            "对两个 logits 的梯度分别为 0.25 和 -0.25：梯度下降会降低错误类分数、提高正确类分数。"
           ],
-          "conclusion": "后验由先验比例与条件报警率共同决定，不能把“接触时报警的概率”倒读成“报警后接触的概率”。"
-        }
-      },
-      {
-        "id": "moments-total-variance",
-        "title": "期望、协方差与全方差分解",
-        "body": [
-          "期望是对分布的加权积分，不要求随机变量的某个样本真的等于期望。若 \\(X\\in\\mathbb R^d\\) 具有有限二阶矩，均值 \\(\\mu=\\mathbb E[X]\\in\\mathbb R^d\\)，协方差 \\(\\Sigma=\\mathbb E[(X-\\mu)(X-\\mu)^\\top]\\in\\mathbb R^{d\\times d}\\)。对任意方向 \\(w\\in\\mathbb R^d\\)，\\(w^\\top\\Sigma w=\\mathbb E[(w^\\top(X-\\mu))^2]\\ge0\\)，因此协方差是半正定矩阵。对仿射变换 \\(Y=AX+b\\)，先减去 \\(\\mathbb E[Y]=A\\mu+b\\)，再展开外积，得到 \\(\\operatorname{Cov}(Y)=A\\Sigma A^\\top\\)；平移不影响协方差。",
-          "独立且二阶矩存在时，\\(\\mathbb E[XY]=\\mathbb E[X]\\mathbb E[Y]\\)，所以协方差为零；反向一般不成立。令 X 在 −1、0、1 上等概率取值、\\(Y=X^2\\)，则 \\(\\mathbb E[X]=\\mathbb E[XY]=0\\)，\\(\\operatorname{Cov}(X,Y)=0\\)，但知道 X 就完全确定了 Y。对联合高斯，零交叉协方差才足以推出独立；不能把这个特殊结论推广到任意动作分布。",
-          "全期望公式 \\(\\mathbb E[Y]=\\mathbb E[\\mathbb E[Y\\mid X]]\\) 可以从联合分布展开：先在固定 x 下对 y 求期望，再按 \\(p(x)\\) 平均。令 \\(m(X)=\\mathbb E[Y\\mid X]\\)，写 \\(Y-\\mathbb E[Y]=(Y-m(X))+(m(X)-\\mathbb E[Y])\\)。平方展开后，交叉项的条件期望为 \\((m(X)-\\mathbb E[Y])\\mathbb E[Y-m(X)\\mid X]=0\\)，再对 X 取期望，就得到全方差分解。",
-          "因此总体动作方差可以来自同一条件下的动作多样性，也可以来自不同场景条件之间的均值变化。若只统计整个数据集的方差，不能判断模型是否表达了同条件多峰性。下面的有限分布检验将两项精确分开，不依赖蒙特卡洛误差。对于向量，使用外积代替平方即可得到全协方差公式；条件 MSE 的均值解是同一正交分解的另一种应用。"
-        ],
-        "formula": "\\operatorname{Var}(Y)=\\mathbb E[\\operatorname{Var}(Y\\mid X)]+\\operatorname{Var}(\\mathbb E[Y\\mid X]),\\qquad \\operatorname{Cov}(AX+b)=A\\Sigma A^T",
-        "code": "import torch\n\ntorch.set_default_dtype(torch.float64)\n# X=0 or 1 with equal mass; two equally likely Y values per condition.\ny = torch.tensor([[0., 2.], [3., 7.]])\nconditional_mean = y.mean(dim=1)\nwithin = y.var(dim=1, correction=0).mean()\nbetween = conditional_mean.var(correction=0)\ntotal = y.flatten().var(correction=0)\ntorch.testing.assert_close(total, within + between)\nx = torch.tensor([-1., 0., 1.])\ndependent = x.square()\ncov = ((x-x.mean()) * (dependent-dependent.mean())).mean()\nassert cov == 0 and dependent[1] != dependent[0]\nprint(\"total, within-condition, between-condition:\", total.item(), within.item(), between.item())",
-        "codeExplanation": "correction=0 对这个明确的有限概率分布计算总体方差；这与用 correction=1 估计未知总体的无偏样本方差是不同问题。最后的离散反例说明零协方差不保证独立。",
-        "lead": "期望是按概率加权的平均，方差描述围绕均值的波动，协方差描述不同坐标怎样共同变化。全方差分解进一步区分条件内部的波动与条件均值之间的差异，用来判断新增信息能解释哪部分变化。",
-        "codeKind": "runnable"
+          "conclusion": "损失的概率解释、数值和梯度方向应能相互核对。"
+        },
+        "id": "3",
+        "lead": "Logit 是模型给出的未归一化类别分数，Softmax 将一组分数变成概率，交叉熵衡量这些概率对真实类别的支持程度。这是输出、概率解释和训练目标三个不同环节；先分清职责，再推导梯度。"
       },
       {
         "title": "最大似然如何变成常用训练损失",
@@ -696,42 +694,13 @@
         "codeKind": "runnable"
       },
       {
-        "title": "连续密度、对角高斯与概率张量的维度",
-        "body": [
-          "连续变量的概率由密度在区域上的积分得到；某点的密度 \\(p(y)\\) 不是该点发生的概率。因此密度可以超过 1，负对数密度也可以为负。以标准差 0.1 的一维高斯为例，均值处密度约为 3.99，而单点概率仍为零。单位改变也会改变密度数值：若 \\(y^{\\prime}=ay\\) 且 \\(a\\ne0\\)，同一事件的概率保持不变，但 \\(p^{\\prime}(y^{\\prime})=\\frac{p(y)}{|a|}\\)，对应 NLL 增加 \\(\\log|a|\\)。比较连续模型的 NLL，必须统一数据单位、坐标变换与密度定义。",
-          "若给定条件 x 后，D 个目标坐标被建模为相互独立的高斯，则联合密度是各坐标密度的乘积；取负对数后，对动作坐标求和，得到公式中的对角高斯 NLL。这里的独立是模型假设，不是张量有 D 列就能证明的事实。所有坐标共享固定方差时，平均联合 NLL 与 MSE 只差正比例和常数；固定但不同的方差则产生逐维误差权重。若预测方差，\\(\\log\\sigma\\) 项不能省略，且 scale 必须为正，例如用 softplus 后加一个明确的最小尺度；该下界同时限制了模型可表达的最小方差。",
-          "在 PyTorch 中，mu、sigma 都为 [B,D] 时，Normal(mu,sigma) 的 batch_shape 是 [B,D]，event_shape 是 []；它表示 \\(BD\\) 个标量分布，log_prob(y) 返回 [B,D]。Independent(base,1) 将最后一个 batch 维解释为一个联合事件：batch_shape 变为 [B]、event_shape 变为 [D]，log_prob 自动沿 D 求和并返回 [B]。Independent 只重解释分布维度，不改变底层采样规则，也不引入相关性；它明确“哪些坐标共同组成一次预测”。训练时再对 B 求平均，才得到每条样本的平均联合 NLL，直接对 [B,D] 全部取 mean 会额外除以 D。",
-          "额外的 sample_shape 是重复采样次数，而不是模型参数的 batch 维。例如 sample_shape=[S] 时，样本形状为 [S,B,D]，联合 log_prob 为 [S,B]。Normal 的 rsample 使用 y=mu+sigma*epsilon 保留通过采样值传回参数的路径；sample 不保留这条路径，两者产生相同类型的分布样本，但服务于不同梯度计算。该接口也不自动处理坐标相关性或有界动作：完整协方差需要相应的多元分布，经过 tanh 等非线性变换后计算密度还需变量变换项，不能继续直接使用原高斯的 log_prob。"
-        ],
-        "formula": "-\\log p(y\\mid x)=\\sum_{d=1}^{D}\\left[\\frac{(y_d-\\mu_d)^2}{2\\sigma_d^2}+\\log\\sigma_d+\\frac12\\log(2\\pi)\\right]",
-        "code": "import math\nimport torch\nfrom torch.distributions import Independent, Normal\n\ntorch.manual_seed(0)\ndtype = torch.float64\nmu = torch.tensor([[0., 1.], [2., -1.]], dtype=dtype, requires_grad=True)\nsigma = torch.tensor([[0.1, 0.5], [1., 2.]], dtype=dtype)\ny = torch.tensor([[0.05, 0.8], [2.3, -0.5]], dtype=dtype)\nbase = Normal(mu, sigma)\njoint = Independent(base, 1)\nassert base.batch_shape == torch.Size([2, 2]) and base.event_shape == torch.Size([])\nassert joint.batch_shape == torch.Size([2]) and joint.event_shape == torch.Size([2])\ncoordinate_nll = 0.5 * ((y - mu) / sigma).square() + sigma.log() + 0.5 * math.log(2 * math.pi)\nmanual_nll = coordinate_nll.sum(dim=-1)\ntorch.testing.assert_close(manual_nll, -joint.log_prob(y))\ntorch.testing.assert_close(base.log_prob(y).sum(dim=-1), joint.log_prob(y))\nloss = -joint.log_prob(y).mean()  # 先合成联合事件，再平均 B 条样本。\ntorch.testing.assert_close(loss, -base.log_prob(y).mean() * mu.shape[-1])\n\nsamples = joint.rsample((3,))\nassert samples.shape == (3, 2, 2) and joint.log_prob(samples).shape == (3, 2)\nassert samples.requires_grad and not joint.sample((3,)).requires_grad\nsample_grad = torch.autograd.grad(samples.sum(), mu)[0]\ntorch.testing.assert_close(sample_grad, torch.full_like(mu, 3.))\nsmall = Normal(torch.tensor(0., dtype=dtype), torch.tensor(0.1, dtype=dtype))\nassert small.log_prob(torch.tensor(0., dtype=dtype)).item() > 0\nprint(\"每条样本 NLL:\", manual_nll.detach().tolist(), \"平均联合 NLL:\", loss.item())\nprint(\"采样形状:\", tuple(samples.shape), \"联合 log_prob 形状:\", tuple(joint.log_prob(samples).shape))",
-        "codeExplanation": "手写公式、逐坐标 log_prob 求和与 Independent 的结果逐项相等，随后检查全元素 mean 恰好多除一个 D。这里 D=2，因此两种归约不能误当作同一标量目标。rsample 的三次采样对 mu 的导数累计为 3，验证采样路径确实保留；这只是重参数化的局部检查，并不声称任意强化学习目标都应沿该路径求导。最后的正 log_prob 展示了密度大于 1 的合法情形。",
-        "id": "added-0",
-        "lead": "概率密度是连续分布在单位体积中的概率集中程度，区域概率由密度积分得到。单点密度不等于单点概率，还会随计量单位变化。对角高斯用各坐标的均值与方差表示一种简化密度，因此输出轴与概率归约轴必须分清。",
-        "codeKind": "runnable"
-      },
-      {
-        "id": "gaussian-geometry",
-        "title": "多元高斯、白化与条件分布",
-        "body": [
-          "非退化 d 维高斯用均值 \\(\\mu\\in\\mathbb R^d\\) 和对称正定协方差 \\(\\Sigma\\in\\mathbb R^{d\\times d}\\) 参数化。其负对数密度包含三项：Mahalanobis 二次型、\\(\\log\\det\\Sigma\\) 和维度常数。若只保留二次型并同时学习 \\(\\Sigma\\)，模型可以通过扩大协方差降低该项；log det 项参与平衡，不能从可学习方差的目标中删除。协方差为奇异矩阵时，分布位于低维子空间，不能继续使用普通 d 维密度公式。",
-          "令 \\(\\Sigma=LL^\\top\\) 为 Cholesky 分解，求解 \\(Lz=y-\\mu\\) 后，二次型等于 \\(\\lVert z\\rVert_2^2\\)，\\(\\log\\det\\Sigma=2\\sum_i\\log L_{ii}\\)。这给出白化的几何解释：相关误差先变为无相关、单位尺度的坐标，再计算平方长度。实现中求解三角系统比显式构造 \\(\\Sigma^{-1}\\) 更合适；仅按每个坐标的标准差缩放只消除边际尺度，不会一般性地消除相关性。",
-          "将联合高斯分成 \\(X\\in\\mathbb R^{d_x}\\) 与 \\(Y\\in\\mathbb R^{d_y}\\)，协方差按 XX、XY、YX、YY 分块。定义残差 \\(R=Y-\\mu_Y-\\Sigma_{YX}\\Sigma_{XX}^{-1}(X-\\mu_X)\\)。展开协方差可得 \\(\\operatorname{Cov}(R,X)=\\Sigma_{YX}-\\Sigma_{YX}\\Sigma_{XX}^{-1}\\Sigma_{XX}=0\\)；由于 (R,X) 仍是联合高斯，R 与 X 独立。因此给定 \\(X=x\\) 后，Y 的均值由线性校正项给出，剩余协方差为 \\(\\Sigma_{YY}-\\Sigma_{YX}\\Sigma_{XX}^{-1}\\Sigma_{XY}\\)，即 Schur 补。此处要求 \\(\\Sigma_{XX}\\) 可逆，且独立性这一步依赖联合高斯假设。",
-          "条件高斯解释了线性观测为什么能够减少不确定性，也为扩散模型的高斯后验提供代数工具。它并不意味着真实机器人动作一定服从单峰高斯：对角高斯、完整协方差高斯和潜变量混合分别限制了不同层面的表达能力。下面先对照手写 NLL 与 PyTorch 的多元高斯，再核验一个相关二维高斯的条件均值和方差。"
-        ],
-        "formula": "\\begin{aligned}-\\log p(y)&=\\tfrac12[(y-\\mu)^T\\Sigma^{-1}(y-\\mu)+\\log\\det\\Sigma+d\\log(2\\pi)]\\\\\\mathbb E[Y\\mid X=x]&=\\mu_Y+\\Sigma_{YX}\\Sigma_{XX}^{-1}(x-\\mu_X)\\\\\\operatorname{Cov}(Y\\mid X)&=\\Sigma_{YY}-\\Sigma_{YX}\\Sigma_{XX}^{-1}\\Sigma_{XY}\\end{aligned}",
-        "code": "import math\nimport torch\n\ntorch.set_default_dtype(torch.float64)\nmu = torch.tensor([0., 1.])\ncov = torch.tensor([[1., .8], [.8, 4.]])\nvalue = torch.tensor([[.5, 2.], [-1., 0.]])  # [B=2,D=2]\nchol = torch.linalg.cholesky(cov)\nwhite = torch.linalg.solve_triangular(chol, (value-mu).T, upper=False).T\nmanual = .5 * (white.square().sum(-1) + 2*chol.diag().log().sum() + 2*math.log(2*math.pi))\nreference = -torch.distributions.MultivariateNormal(mu, cov).log_prob(value)\ntorch.testing.assert_close(manual, reference)\ngain = torch.linalg.solve(cov[:1, :1], cov[:1, 1:]).T\nconditional_mean = mu[1:] + gain @ (torch.tensor([2.])-mu[:1])\nconditional_cov = cov[1:, 1:] - gain @ cov[:1, 1:]\ntorch.testing.assert_close(conditional_mean, torch.tensor([2.6]))\ntorch.testing.assert_close(conditional_cov, torch.tensor([[3.36]]))\nprint(\"NLL:\", manual.tolist(), \"conditional mean/cov:\", conditional_mean.tolist(), conditional_cov.tolist())",
-        "codeExplanation": "批次轴 B 与事件轴 D 分开，三角求解后仅沿事件轴求和。条件高斯使用 solve 而非逆矩阵；1.6 的均值修正来自相关性，剩余方差 3.36 小于原方差 4。",
-        "lead": "多元高斯是由均值向量和协方差矩阵确定的连续分布。协方差决定不同方向的尺度与相关性；白化把这些尺度和相关性变换成单位协方差。先理解这个几何结构，才能解释条件高斯和对应的损失。",
-        "codeKind": "runnable"
-      },
-      {
         "title": "平方误差为何学到条件均值",
         "body": [
           "固定一个条件 x，令 \\(\\mu(x)=\\mathbb E[Y\\mid x]\\)，并假设 Y 有有限二阶矩。把 \\(Y-c\\) 写成 \\((Y-\\mu)+(\\mu-c)\\)，平方展开后的交叉项为 \\(2(\\mu-c)\\mathbb E[Y-\\mu\\mid x]=0\\)。因此 \\(\\mathbb E[(Y-c)^2\\mid x]=\\operatorname{Var}(Y\\mid x)+(\\mu-c)^2\\)；不可约的条件方差与预测偏离条件均值的误差被精确分开。结论来自平方损失，不要求网络是线性的。",
           "对不受函数族限制的确定性预测，每个 x 的最优值都是 \\(\\mu(x)\\)。真实网络共享有限参数，只能在可表达的函数中近似这个解，还受数据量和优化影响。“MSE 学到均值”不等于每个训练后的网络已经等于均值；也不等于换一个更大的网络就会改变该损失偏好的统计量。",
           "若目标带非负数据权重 \\(w(x,Y)\\)，在 \\(\\mathbb E[w\\mid x]>0\\) 且相关矩有限时，对 c 求导可得最优值 \\(c^*=\\frac{\\mathbb E[wY\\mid x]}{\\mathbb E[w\\mid x]}\\)。权重只依赖 x 且为正时，它在固定条件下抵消，条件均值不变；权重依赖标签、成功与否或动作模式时，一般会得到重新加权的条件均值。缺失标签的 Mask 也在选择条件分布，不能默认筛选前后是同一统计目标。",
-          "若同一条件下动作 −1 和 +1 等概率出现，确定性 MSE 偏好 0，而 0 未必可执行。若再给 +1 的样本三倍权重，最优预测变成 0.5，仍未必位于有效模式上。增加消歧条件可以改变条件分布；生成式模型可以表示多个模式。L1 在一维对应条件中位数，也不能仅靠换成 L1 就表达整个多峰分布。"
+          "若同一条件下动作 −1 和 +1 等概率出现，确定性 MSE 偏好 0，而 0 未必可执行。若再给 +1 的样本三倍权重，最优预测变成 0.5，仍未必位于有效模式上。增加消歧条件可以改变条件分布；生成式模型可以表示多个模式。L1 在一维对应条件中位数，也不能仅靠换成 L1 就表达整个多峰分布。",
+          "回到最初的选择题。相同的画面若一半示范向左、一半向右，回归的最优位移可以是 0，分类的最优概率却是 [0.5,0.5]。接下来把输入从手写的距离换成图像，先找到两只盒子在张量里的位置。"
         ],
         "example": {
           "title": "同一条件下两个动作模式",
@@ -752,75 +721,6 @@
         "formula": "\\mathbb E[(Y-c)^2\\mid x]=\\operatorname{Var}(Y\\mid x)+(\\mu(x)-c)^2,\\qquad c_w^*(x)=\\frac{\\mathbb E[wY\\mid x]}{\\mathbb E[w\\mid x]}",
         "id": "2",
         "lead": "条件均值是固定输入信息以后，对所有可能目标取概率加权平均。平方误差的总体最优预测正是这个均值，而不一定是某个真实出现过的目标。下面通过风险分解说明为什么会平均，以及剩余误差意味着什么。"
-      },
-      {
-        "title": "logits、Softmax 和交叉熵的职责",
-        "body": [
-          "logits 是未归一化的实数分数，不要求非负，也不要求和为 1。Softmax 把分数映射成类别概率：\\(p_k=\\frac{\\exp(z_k)}{\\sum_j\\exp(z_j)}\\)。给所有 logits 加同一常数不改变概率，说明可辨识的是类别间相对差异。对单个正确类别 y，交叉熵为 \\(-\\log p_y\\)；框架的 CrossEntropyLoss 直接接收 logits，内部采用稳定的对数归一化。",
-          "把 \\(-\\log p_y\\) 对 logits 求导时，log 的 \\(\\frac1{p_y}\\) 与 Softmax 导数中的 \\(p_y\\) 抵消，得到 \\(p-\\operatorname{one\\_hot}(y)\\)。所以即使模型极度自信地预测错类，正确类的 logit 梯度仍可接近 −1；不能仅凭“Softmax 饱和”就断言交叉熵的 logit 梯度消失。二阶导为 \\(\\operatorname{diag}(p)-pp^\\top\\)，公共平移方向的曲率为零，呼应了所有 logits 同加常数不改变概率。这个结论针对 logits；传回早层的梯度还要乘模型 Jacobian，仍可能因其他环节变小。",
-          "先 Softmax 再传给 CrossEntropyLoss，会把概率再次当作 logits，改变目标与梯度。类别索引通常是 [B] 的 long，而模型输出为 [B,C]；对序列输出 [B,T,C]，要重排或展平到损失 API 所要求的类别轴。目标也可以是概率分布，但形状、dtype、权重与忽略标签的规则需要按对应输入形式核对，不能混用。",
-          "标签平滑把原本集中在正确类别上的目标质量分配一部分给其他类别，因此改变训练目标分布；它不是仅在推理时改变温度。两者都可能影响置信度，但作用阶段、梯度与实验解释不同。比较时应说明平滑强度及目标的构造方式，避免把所有概率变平都视为同一种校准。"
-        ],
-        "formula": "\\ell(z,y)=\\log\\sum_j e^{z_j}-z_y,\\qquad \\frac{\\partial\\ell}{\\partial z_k}=p_k-\\mathbf1[k=y]",
-        "example": {
-          "title": "从 logits 手算分类损失",
-          "steps": [
-            "取两类 \\(\\mathrm{logits}=[0,\\log3]\\)，Softmax 为 \\([\\tfrac14,\\tfrac34]\\)。",
-            "若正确类别是第二类，交叉熵为 \\(-\\log\\frac34\\approx0.28768\\)。",
-            "对两个 logits 的梯度分别为 0.25 和 -0.25：梯度下降会降低错误类分数、提高正确类分数。"
-          ],
-          "conclusion": "损失的概率解释、数值和梯度方向应能相互核对。"
-        },
-        "id": "3",
-        "lead": "Logit 是模型给出的未归一化类别分数，Softmax 将一组分数变成概率，交叉熵衡量这些概率对真实类别的支持程度。这是输出、概率解释和训练目标三个不同环节；先分清职责，再推导梯度。"
-      },
-      {
-        "title": "稳定的 log-sum-exp 与温度缩放",
-        "body": [
-          "直接计算 \\(\\exp(1000)\\) 会溢出，而 Softmax 对统一平移不变，所以可先减去最大 logit。log-sum-exp 写成 \\(m+\\log\\sum_j\\exp(z_j-m)\\)，避免指数落在过大的范围；log_softmax 直接得到对数概率，避免先算一个极小概率再取对数。稳定实现保留原数学目标；直接截断分数则可能改变模型。",
-          "温度 \\(\\tau\\) 通过 \\(\\frac z\\tau\\) 改变概率分布的尖锐程度。\\(\\tau\\) 小时更集中，大时更平缓；正温度不改变最大 logit 的类别，但会改变置信度、采样分布和梯度尺度。将验证温度用于校准，与改变训练目标不是同一实验。判断分类器是否可靠时，准确率只检查最大类是否正确，校准还关心声称的概率与实际频率是否匹配。"
-        ],
-        "focus": {
-          "kind": "易错",
-          "title": "把置信度变高当成表征变好",
-          "explanation": "降低温度可以提高最大概率，却不增加模型输入的信息，也不一定提高准确率。",
-          "check": "同时报告准确率、概率校准和任务指标，记录温度使用在训练还是推理阶段。"
-        },
-        "id": "4",
-        "lead": "log-sum-exp 是一组数取指数、求和再取对数的运算，常用作概率归一化项；温度则调节分数差对概率集中程度的影响。前者需要稳定计算，后者会改变所表示的分布，不能把二者都理解成数值技巧。"
-      },
-      {
-        "title": "熵、交叉熵与 KL 的方向不能混淆",
-        "body": [
-          "熵 \\(H(p)\\) 衡量分布自身的不确定程度；交叉熵 \\(H(p,q)\\) 衡量按 q 编码来自 p 的结果的平均代价。二者关系为 \\(H(p,q)=H(p)+D_{\\mathrm{KL}}(p\\Vert q)\\)。当 p 固定时，最小化交叉熵等价于最小化这个方向的 KL；若 p 也是可训练对象，则不能将 \\(H(p)\\) 作为常数省略。KL 不对称，也不是普通欧氏距离。",
-          "KL 非负可以由 Jensen 不等式解释。假设 p 的支持上 \\(q>0\\)，则 \\(\\mathbb E_p\\!\\left[\\log\\frac qp\\right]\\le\\log\\mathbb E_p\\!\\left[\\frac qp\\right]\\le0\\)；最后一个不等式来自 q 在 p 的支持上总质量至多为 1。取负号得到 \\(D_{\\mathrm{KL}}(p\\Vert q)\\ge0\\)，等号在分布一致时成立。离散交叉熵展开为 \\(-\\sum p\\log q=-\\sum p\\log p+\\sum p\\log\\frac pq\\)，于是得到熵与 KL 的分解，省略熵项的前提是目标 p 固定。",
-          "蒸馏常让教师分布作为固定目标，学生提供对数概率。PyTorch KLDivLoss 的 input 通常为 \\(\\log q\\)，target 为 p，按这些参数计算的是 \\(D_{\\mathrm{KL}}(p\\Vert q)\\)，参数顺序与书上 p、q 的位置容易被读反。reduction=\"batchmean\" 在按样本分布建模时对应每样本 KL；mean 会再平均类别元素。对于变长 token 还需有效位计数，不能只看到 API 名称就认为归约含义正确。",
-          "KL 还依赖支持集关系：若 p 在某类别上有正概率而 q 给零概率，\\(D_{\\mathrm{KL}}(p\\Vert q)\\) 会发散。使用对数空间能改善数值表示，却不改变这个数学事实。将 q 任意加 \\(\\varepsilon\\) 后重新归一化，是修改分布而非精确实现原 KL，应该区分数值近似与目标定义。",
-          "连续变量可以在相关积分存在时得到相同的代数分解，但微分熵依赖坐标单位，也可能为负。有限连续样本组成的经验分布是点质量的集合，不能不加说明地把它与连续密度模型之间的 KL 当成一个有限数值；训练中实际计算的是样本上的平均负对数密度。总体负对数似然与 KL 的联系应在真实数据分布具有相应密度的假设下解释。"
-        ],
-        "formula": "D_{KL}(p\\|q)=\\sum_k p_k\\log\\frac{p_k}{q_k},\\qquad H(p,q)=H(p)+D_{KL}(p\\|q)",
-        "id": "5",
-        "lead": "熵描述一个分布自身的不确定性，交叉熵描述用另一分布预测它时的平均对数代价，KL 散度衡量两者在指定方向上的差异。它们相关但用途不同；是否能省去某一项，取决于哪一个分布保持固定。"
-      },
-      {
-        "title": "经验平均、采样分布与权重共同定义训练任务",
-        "body": [
-          "训练数据来自采集和筛选流程，未必等于部署分布。均匀抽帧使长轨迹更常出现，均匀抽轨迹再抽帧则给短轨迹更大相对权重；任务混合比同样改变实际优化的期望。若为了覆盖少数任务而过采样，再加一次逆频率权重，可能重复补偿。讨论“数据量”时应同时说明采样单位与抽样概率。",
-          "重要性加权可在支持集覆盖等条件下把一个分布下的期望改写为另一个分布下的期望，但极大权重会增加估计方差，截断权重又引入偏差。这不是必须在所有项目采用的技巧，而是提醒：数据采样不是训练目标之外的中性操作。至少建立不加权基线，按任务分别报告误差，并审查权重分母与有效标签是否一致。"
-        ],
-        "id": "6",
-        "lead": "经验平均是用有限样本的平均近似分布期望，采样权重决定哪些样本更常进入这个平均。改变抽帧、抽轨迹或抽任务的概率，也就在改变实际训练的分布。下面把采样和损失权重放在同一个目标中解释。"
-      },
-      {
-        "title": "输出参数化与评估",
-        "body": [
-          "阅读模型代码时先问网络输出是什么：类别 logits、分布均值、方差、噪声、速度，还是其他参数。张量都可能是 [B,H,D]，但只有理解输出含义，才能决定目标、损失和推理解码。比如生成模型回归速度的平方误差，并不直接等于最终动作空间的负对数似然，也不能无推导地用它比较两种参数化的模型质量。",
-          "从 logits 手算交叉熵，可以核对输出、概率、损失与梯度是否一致。评估还需检查分组结果、置信度和输入分布变化：一个数据集上的低平均损失可能被大量容易样本主导。错误标签、未来信息泄漏和错误归约也能产生看似良好的曲线，需要配合样本审查与独立验证。",
-          "若想证明条件真的被利用，可以固定图像或状态，仅替换一个有语义差异的指令，检查预测是否作出合理变化。条件敏感只是必要证据，随机扰动引起的任意变化不等于正确理解；需要构造有明确预期的对照。这样才能从“概率公式正确”走向“模型优化的是预期问题”。",
-          "概率语言把条件、随机结果和平均目标连接起来：先说明可用信息，再选分布与损失，最后用与目标一致的采样和指标检验。条件均值、似然和生成速度分别描述不同对象，不能因输出形状相同而互换。"
-        ],
-        "id": "7",
-        "lead": "输出参数化是用某一组数值描述预测对象的约定，例如类别分数、均值与方差、噪声或速度。相同张量形状可以承载不同对象，因此必须先定义输出是什么，再选择损失、解码与评估方式。"
       }
     ],
     "shapes": [
@@ -937,6 +837,16 @@
     ],
     "knowledgeChecks": [
       {
+        "question": "分数为 [ln 4, 0]，若左右分别得 0.5 和 3，右侧被抽中的概率与期望得分各是多少？",
+        "answer": [
+          "取指数归一化后右侧占 1/5。加权平均得 1，某次抽中右侧实际得 3。"
+        ],
+        "codeFocus": "分别打印选中项和概率加权和。",
+        "acceptance": [
+          "区分单次结果与总体平均。"
+        ]
+      },
+      {
         "question": "CrossEntropyLoss、log_softmax 和 NLLLoss 的输入分别是什么？为什么不应先 softmax 再传 CrossEntropyLoss？",
         "answer": [
           "类别索引监督下，CrossEntropyLoss 接收未归一化 logits；log_softmax 把 logits 变成对数概率；NLLLoss 接收对数概率并选取正确类别。log_softmax 与 NLLLoss 的组合对应交叉熵。",
@@ -968,7 +878,126 @@
       "稳定 log-sum-exp 与直接指数具有同一数学目标，但数值行为不同。",
       "KL 的方向、归约轴和目标是否固定必须同时说明。"
     ],
-    "lead": "概率用 0 到 1 的数值描述随机事件发生的可能性，概率分布规定随机变量的取值怎样分配概率；统计则用有限观测估计这些规律。在机器学习中，条件分布区分“已知什么”与“要预测什么”，期望损失规定平均训练目标。本章先建立联合、边缘与条件分布，再解释似然怎样导出损失，最后连接条件均值、熵与采样权重。"
+    "lead": "夹爪面前有左、右两个候选。预测一个位移时，我们能算它差了多少米。现在模型输出两个分数，示范只记录了选哪边，怎么衡量预测好坏？",
+    "advancedSections": [
+      {
+        "title": "连续密度、对角高斯与概率张量的维度",
+        "body": [
+          "连续变量的概率由密度在区域上的积分得到；某点的密度 \\(p(y)\\) 不是该点发生的概率。因此密度可以超过 1，负对数密度也可以为负。以标准差 0.1 的一维高斯为例，均值处密度约为 3.99，而单点概率仍为零。单位改变也会改变密度数值：若 \\(y^{\\prime}=ay\\) 且 \\(a\\ne0\\)，同一事件的概率保持不变，但 \\(p^{\\prime}(y^{\\prime})=\\frac{p(y)}{|a|}\\)，对应 NLL 增加 \\(\\log|a|\\)。比较连续模型的 NLL，必须统一数据单位、坐标变换与密度定义。",
+          "若给定条件 x 后，D 个目标坐标被建模为相互独立的高斯，则联合密度是各坐标密度的乘积；取负对数后，对动作坐标求和，得到公式中的对角高斯 NLL。这里的独立是模型假设，不是张量有 D 列就能证明的事实。所有坐标共享固定方差时，平均联合 NLL 与 MSE 只差正比例和常数；固定但不同的方差则产生逐维误差权重。若预测方差，\\(\\log\\sigma\\) 项不能省略，且 scale 必须为正，例如用 softplus 后加一个明确的最小尺度；该下界同时限制了模型可表达的最小方差。",
+          "在 PyTorch 中，mu、sigma 都为 [B,D] 时，Normal(mu,sigma) 的 batch_shape 是 [B,D]，event_shape 是 []；它表示 \\(BD\\) 个标量分布，log_prob(y) 返回 [B,D]。Independent(base,1) 将最后一个 batch 维解释为一个联合事件：batch_shape 变为 [B]、event_shape 变为 [D]，log_prob 自动沿 D 求和并返回 [B]。Independent 只重解释分布维度，不改变底层采样规则，也不引入相关性；它明确“哪些坐标共同组成一次预测”。训练时再对 B 求平均，才得到每条样本的平均联合 NLL，直接对 [B,D] 全部取 mean 会额外除以 D。",
+          "额外的 sample_shape 是重复采样次数，而不是模型参数的 batch 维。例如 sample_shape=[S] 时，样本形状为 [S,B,D]，联合 log_prob 为 [S,B]。Normal 的 rsample 使用 y=mu+sigma*epsilon 保留通过采样值传回参数的路径；sample 不保留这条路径，两者产生相同类型的分布样本，但服务于不同梯度计算。该接口也不自动处理坐标相关性或有界动作：完整协方差需要相应的多元分布，经过 tanh 等非线性变换后计算密度还需变量变换项，不能继续直接使用原高斯的 log_prob。"
+        ],
+        "formula": "-\\log p(y\\mid x)=\\sum_{d=1}^{D}\\left[\\frac{(y_d-\\mu_d)^2}{2\\sigma_d^2}+\\log\\sigma_d+\\frac12\\log(2\\pi)\\right]",
+        "code": "import math\nimport torch\nfrom torch.distributions import Independent, Normal\n\ntorch.manual_seed(0)\ndtype = torch.float64\nmu = torch.tensor([[0., 1.], [2., -1.]], dtype=dtype, requires_grad=True)\nsigma = torch.tensor([[0.1, 0.5], [1., 2.]], dtype=dtype)\ny = torch.tensor([[0.05, 0.8], [2.3, -0.5]], dtype=dtype)\nbase = Normal(mu, sigma)\njoint = Independent(base, 1)\nassert base.batch_shape == torch.Size([2, 2]) and base.event_shape == torch.Size([])\nassert joint.batch_shape == torch.Size([2]) and joint.event_shape == torch.Size([2])\ncoordinate_nll = 0.5 * ((y - mu) / sigma).square() + sigma.log() + 0.5 * math.log(2 * math.pi)\nmanual_nll = coordinate_nll.sum(dim=-1)\ntorch.testing.assert_close(manual_nll, -joint.log_prob(y))\ntorch.testing.assert_close(base.log_prob(y).sum(dim=-1), joint.log_prob(y))\nloss = -joint.log_prob(y).mean()  # 先合成联合事件，再平均 B 条样本。\ntorch.testing.assert_close(loss, -base.log_prob(y).mean() * mu.shape[-1])\n\nsamples = joint.rsample((3,))\nassert samples.shape == (3, 2, 2) and joint.log_prob(samples).shape == (3, 2)\nassert samples.requires_grad and not joint.sample((3,)).requires_grad\nsample_grad = torch.autograd.grad(samples.sum(), mu)[0]\ntorch.testing.assert_close(sample_grad, torch.full_like(mu, 3.))\nsmall = Normal(torch.tensor(0., dtype=dtype), torch.tensor(0.1, dtype=dtype))\nassert small.log_prob(torch.tensor(0., dtype=dtype)).item() > 0\nprint(\"每条样本 NLL:\", manual_nll.detach().tolist(), \"平均联合 NLL:\", loss.item())\nprint(\"采样形状:\", tuple(samples.shape), \"联合 log_prob 形状:\", tuple(joint.log_prob(samples).shape))",
+        "codeExplanation": "手写公式、逐坐标 log_prob 求和与 Independent 的结果逐项相等，随后检查全元素 mean 恰好多除一个 D。这里 D=2，因此两种归约不能误当作同一标量目标。rsample 的三次采样对 mu 的导数累计为 3，验证采样路径确实保留；这只是重参数化的局部检查，并不声称任意强化学习目标都应沿该路径求导。最后的正 log_prob 展示了密度大于 1 的合法情形。",
+        "id": "added-0",
+        "lead": "概率密度是连续分布在单位体积中的概率集中程度，区域概率由密度积分得到。单点密度不等于单点概率，还会随计量单位变化。对角高斯用各坐标的均值与方差表示一种简化密度，因此输出轴与概率归约轴必须分清。",
+        "codeKind": "runnable"
+      },
+      {
+        "title": "熵、交叉熵与 KL 的方向不能混淆",
+        "body": [
+          "熵 \\(H(p)\\) 衡量分布自身的不确定程度；交叉熵 \\(H(p,q)\\) 衡量按 q 编码来自 p 的结果的平均代价。二者关系为 \\(H(p,q)=H(p)+D_{\\mathrm{KL}}(p\\Vert q)\\)。当 p 固定时，最小化交叉熵等价于最小化这个方向的 KL；若 p 也是可训练对象，则不能将 \\(H(p)\\) 作为常数省略。KL 不对称，也不是普通欧氏距离。",
+          "KL 非负可以由 Jensen 不等式解释。假设 p 的支持上 \\(q>0\\)，则 \\(\\mathbb E_p\\!\\left[\\log\\frac qp\\right]\\le\\log\\mathbb E_p\\!\\left[\\frac qp\\right]\\le0\\)；最后一个不等式来自 q 在 p 的支持上总质量至多为 1。取负号得到 \\(D_{\\mathrm{KL}}(p\\Vert q)\\ge0\\)，等号在分布一致时成立。离散交叉熵展开为 \\(-\\sum p\\log q=-\\sum p\\log p+\\sum p\\log\\frac pq\\)，于是得到熵与 KL 的分解，省略熵项的前提是目标 p 固定。",
+          "蒸馏常让教师分布作为固定目标，学生提供对数概率。PyTorch KLDivLoss 的 input 通常为 \\(\\log q\\)，target 为 p，按这些参数计算的是 \\(D_{\\mathrm{KL}}(p\\Vert q)\\)，参数顺序与书上 p、q 的位置容易被读反。reduction=\"batchmean\" 在按样本分布建模时对应每样本 KL；mean 会再平均类别元素。对于变长 token 还需有效位计数，不能只看到 API 名称就认为归约含义正确。",
+          "KL 还依赖支持集关系：若 p 在某类别上有正概率而 q 给零概率，\\(D_{\\mathrm{KL}}(p\\Vert q)\\) 会发散。使用对数空间能改善数值表示，却不改变这个数学事实。将 q 任意加 \\(\\varepsilon\\) 后重新归一化，是修改分布而非精确实现原 KL，应该区分数值近似与目标定义。",
+          "连续变量可以在相关积分存在时得到相同的代数分解，但微分熵依赖坐标单位，也可能为负。有限连续样本组成的经验分布是点质量的集合，不能不加说明地把它与连续密度模型之间的 KL 当成一个有限数值；训练中实际计算的是样本上的平均负对数密度。总体负对数似然与 KL 的联系应在真实数据分布具有相应密度的假设下解释。"
+        ],
+        "formula": "D_{KL}(p\\|q)=\\sum_k p_k\\log\\frac{p_k}{q_k},\\qquad H(p,q)=H(p)+D_{KL}(p\\|q)",
+        "id": "5",
+        "lead": "熵描述一个分布自身的不确定性，交叉熵描述用另一分布预测它时的平均对数代价，KL 散度衡量两者在指定方向上的差异。它们相关但用途不同；是否能省去某一项，取决于哪一个分布保持固定。"
+      },
+      {
+        "id": "bayes-conditioning",
+        "title": "联合分布、边缘化与贝叶斯更新",
+        "body": [
+          "条件分布来自同一个联合分布的不同分解。对离散变量 X、Y，有 \\(p(x,y)=p(y\\mid x)p(x)=p(x\\mid y)p(y)\\)。在 \\(p(x)>0\\) 的位置，把两种分解相等并除以 \\(p(x)\\)，得到贝叶斯公式；其中分母由对所有可能的 y 求和得到。连续变量将求和换为积分，公式中的 p 是相对于相应坐标测度的密度。概率为零的条件事件需要更谨慎的条件分布定义，不能直接进行 0/0 运算。",
+          "先验 \\(p(y)\\) 表示观察当前 x 以前对 Y 的分布；似然 \\(p(x\\mid y)\\) 衡量不同 y 对当前观测的解释；后验 \\(p(y\\mid x)\\) 是更新后的分布。把似然看成 y 的函数时，它通常没有在 y 上归一化，所以不能把似然曲线直接称为后验。监督分类器可以直接参数化 \\(p_\\theta(y\\mid x)\\)，无需显式训练 \\(p(x\\mid y)\\)，但其预测仍取决于训练样本隐含的类别比例。",
+          "条件变量还可以是历史 h、任务 c 或潜变量 z。边缘化 \\(p(a\\mid c)=\\int p(a\\mid z,c)p(z\\mid c)\\,dz\\) 保留潜变量的不确定性；将 z 直接替换为其均值通常得到另一个模型，因为非线性函数的期望不等于均值处的函数值。这一差别将在 [潜变量与变分推断](#/learn/latent-variable-models) 和 [部分观测](#/learn/partial-observability) 中再次出现。"
+        ],
+        "formula": "p(y\\mid x)=\\frac{p(x\\mid y)p(y)}{\\sum_{y^\\prime}p(x\\mid y^\\prime)p(y^\\prime)},\\qquad p(x)=\\sum_y p(x,y)",
+        "code": "import math\n\ndef posterior(prior, positive_if_contact=0.9, positive_if_no_contact=0.2):\n    evidence = prior * positive_if_contact + (1-prior) * positive_if_no_contact\n    if evidence <= 0:\n        raise ValueError(\"conditioning event must have positive probability\")\n    return prior * positive_if_contact / evidence\n\nassert math.isclose(posterior(0.1), 1/3)\nassert math.isclose(posterior(0.5), 9/11)\nprint(\"posterior under two priors:\", posterior(0.1), posterior(0.5))",
+        "codeExplanation": "保持两种报警条件概率不变，只改变类别先验，检查贝叶斯分母如何改变后验。这里的数字是构造算例，不是传感器性能数据。",
+        "lead": "联合分布描述多个变量同时取值的规律，边缘化是将暂不关心的变量求和或积分，条件化是使用已知信息缩小所讨论的分布。贝叶斯公式连接这些操作：用观测对原有分布重新加权，得到观测后的分布。",
+        "codeKind": "runnable",
+        "example": {
+          "title": "传感器报警，为什么接触概率不是 0.9",
+          "afterParagraph": 2,
+          "steps": [
+            "设接触事件 Y=1 的先验概率为 0.1，传感器在有接触时报警的概率为 0.9，在无接触时报警的概率为 0.2。先求两种产生报警的联合概率：\\(0.1\\times0.9=0.09\\) 与 \\(0.9\\times0.2=0.18\\)。",
+            "报警总概率为 \\(0.09+0.18=0.27\\)。已经知道发生报警后，接触的后验概率为 \\(0.09/0.27=1/3\\)，而不是传感器的条件报警概率 0.9。",
+            "若接触先验变成 0.5，且两类条件报警概率确实保持不变，同样计算得到 \\(0.45/(0.45+0.10)=9/11\\)。先验、似然和后验分别处在计算的不同位置。"
+          ],
+          "conclusion": "后验由先验比例与条件报警率共同决定，不能把“接触时报警的概率”倒读成“报警后接触的概率”。"
+        }
+      },
+      {
+        "id": "moments-total-variance",
+        "title": "期望、协方差与全方差分解",
+        "body": [
+          "期望是对分布的加权积分，不要求随机变量的某个样本真的等于期望。若 \\(X\\in\\mathbb R^d\\) 具有有限二阶矩，均值 \\(\\mu=\\mathbb E[X]\\in\\mathbb R^d\\)，协方差 \\(\\Sigma=\\mathbb E[(X-\\mu)(X-\\mu)^\\top]\\in\\mathbb R^{d\\times d}\\)。对任意方向 \\(w\\in\\mathbb R^d\\)，\\(w^\\top\\Sigma w=\\mathbb E[(w^\\top(X-\\mu))^2]\\ge0\\)，因此协方差是半正定矩阵。对仿射变换 \\(Y=AX+b\\)，先减去 \\(\\mathbb E[Y]=A\\mu+b\\)，再展开外积，得到 \\(\\operatorname{Cov}(Y)=A\\Sigma A^\\top\\)；平移不影响协方差。",
+          "独立且二阶矩存在时，\\(\\mathbb E[XY]=\\mathbb E[X]\\mathbb E[Y]\\)，所以协方差为零；反向一般不成立。令 X 在 −1、0、1 上等概率取值、\\(Y=X^2\\)，则 \\(\\mathbb E[X]=\\mathbb E[XY]=0\\)，\\(\\operatorname{Cov}(X,Y)=0\\)，但知道 X 就完全确定了 Y。对联合高斯，零交叉协方差才足以推出独立；不能把这个特殊结论推广到任意动作分布。",
+          "全期望公式 \\(\\mathbb E[Y]=\\mathbb E[\\mathbb E[Y\\mid X]]\\) 可以从联合分布展开：先在固定 x 下对 y 求期望，再按 \\(p(x)\\) 平均。令 \\(m(X)=\\mathbb E[Y\\mid X]\\)，写 \\(Y-\\mathbb E[Y]=(Y-m(X))+(m(X)-\\mathbb E[Y])\\)。平方展开后，交叉项的条件期望为 \\((m(X)-\\mathbb E[Y])\\mathbb E[Y-m(X)\\mid X]=0\\)，再对 X 取期望，就得到全方差分解。",
+          "因此总体动作方差可以来自同一条件下的动作多样性，也可以来自不同场景条件之间的均值变化。若只统计整个数据集的方差，不能判断模型是否表达了同条件多峰性。下面的有限分布检验将两项精确分开，不依赖蒙特卡洛误差。对于向量，使用外积代替平方即可得到全协方差公式；条件 MSE 的均值解是同一正交分解的另一种应用。"
+        ],
+        "formula": "\\operatorname{Var}(Y)=\\mathbb E[\\operatorname{Var}(Y\\mid X)]+\\operatorname{Var}(\\mathbb E[Y\\mid X]),\\qquad \\operatorname{Cov}(AX+b)=A\\Sigma A^T",
+        "code": "import torch\n\ntorch.set_default_dtype(torch.float64)\n# X=0 or 1 with equal mass; two equally likely Y values per condition.\ny = torch.tensor([[0., 2.], [3., 7.]])\nconditional_mean = y.mean(dim=1)\nwithin = y.var(dim=1, correction=0).mean()\nbetween = conditional_mean.var(correction=0)\ntotal = y.flatten().var(correction=0)\ntorch.testing.assert_close(total, within + between)\nx = torch.tensor([-1., 0., 1.])\ndependent = x.square()\ncov = ((x-x.mean()) * (dependent-dependent.mean())).mean()\nassert cov == 0 and dependent[1] != dependent[0]\nprint(\"total, within-condition, between-condition:\", total.item(), within.item(), between.item())",
+        "codeExplanation": "correction=0 对这个明确的有限概率分布计算总体方差；这与用 correction=1 估计未知总体的无偏样本方差是不同问题。最后的离散反例说明零协方差不保证独立。",
+        "lead": "期望是按概率加权的平均，方差描述围绕均值的波动，协方差描述不同坐标怎样共同变化。全方差分解进一步区分条件内部的波动与条件均值之间的差异，用来判断新增信息能解释哪部分变化。",
+        "codeKind": "runnable"
+      },
+      {
+        "id": "gaussian-geometry",
+        "title": "多元高斯、白化与条件分布",
+        "body": [
+          "非退化 d 维高斯用均值 \\(\\mu\\in\\mathbb R^d\\) 和对称正定协方差 \\(\\Sigma\\in\\mathbb R^{d\\times d}\\) 参数化。其负对数密度包含三项：Mahalanobis 二次型、\\(\\log\\det\\Sigma\\) 和维度常数。若只保留二次型并同时学习 \\(\\Sigma\\)，模型可以通过扩大协方差降低该项；log det 项参与平衡，不能从可学习方差的目标中删除。协方差为奇异矩阵时，分布位于低维子空间，不能继续使用普通 d 维密度公式。",
+          "令 \\(\\Sigma=LL^\\top\\) 为 Cholesky 分解，求解 \\(Lz=y-\\mu\\) 后，二次型等于 \\(\\lVert z\\rVert_2^2\\)，\\(\\log\\det\\Sigma=2\\sum_i\\log L_{ii}\\)。这给出白化的几何解释：相关误差先变为无相关、单位尺度的坐标，再计算平方长度。实现中求解三角系统比显式构造 \\(\\Sigma^{-1}\\) 更合适；仅按每个坐标的标准差缩放只消除边际尺度，不会一般性地消除相关性。",
+          "将联合高斯分成 \\(X\\in\\mathbb R^{d_x}\\) 与 \\(Y\\in\\mathbb R^{d_y}\\)，协方差按 XX、XY、YX、YY 分块。定义残差 \\(R=Y-\\mu_Y-\\Sigma_{YX}\\Sigma_{XX}^{-1}(X-\\mu_X)\\)。展开协方差可得 \\(\\operatorname{Cov}(R,X)=\\Sigma_{YX}-\\Sigma_{YX}\\Sigma_{XX}^{-1}\\Sigma_{XX}=0\\)；由于 (R,X) 仍是联合高斯，R 与 X 独立。因此给定 \\(X=x\\) 后，Y 的均值由线性校正项给出，剩余协方差为 \\(\\Sigma_{YY}-\\Sigma_{YX}\\Sigma_{XX}^{-1}\\Sigma_{XY}\\)，即 Schur 补。此处要求 \\(\\Sigma_{XX}\\) 可逆，且独立性这一步依赖联合高斯假设。",
+          "条件高斯解释了线性观测为什么能够减少不确定性，也为扩散模型的高斯后验提供代数工具。它并不意味着真实机器人动作一定服从单峰高斯：对角高斯、完整协方差高斯和潜变量混合分别限制了不同层面的表达能力。下面先对照手写 NLL 与 PyTorch 的多元高斯，再核验一个相关二维高斯的条件均值和方差。"
+        ],
+        "formula": "\\begin{aligned}-\\log p(y)&=\\tfrac12[(y-\\mu)^T\\Sigma^{-1}(y-\\mu)+\\log\\det\\Sigma+d\\log(2\\pi)]\\\\\\mathbb E[Y\\mid X=x]&=\\mu_Y+\\Sigma_{YX}\\Sigma_{XX}^{-1}(x-\\mu_X)\\\\\\operatorname{Cov}(Y\\mid X)&=\\Sigma_{YY}-\\Sigma_{YX}\\Sigma_{XX}^{-1}\\Sigma_{XY}\\end{aligned}",
+        "code": "import math\nimport torch\n\ntorch.set_default_dtype(torch.float64)\nmu = torch.tensor([0., 1.])\ncov = torch.tensor([[1., .8], [.8, 4.]])\nvalue = torch.tensor([[.5, 2.], [-1., 0.]])  # [B=2,D=2]\nchol = torch.linalg.cholesky(cov)\nwhite = torch.linalg.solve_triangular(chol, (value-mu).T, upper=False).T\nmanual = .5 * (white.square().sum(-1) + 2*chol.diag().log().sum() + 2*math.log(2*math.pi))\nreference = -torch.distributions.MultivariateNormal(mu, cov).log_prob(value)\ntorch.testing.assert_close(manual, reference)\ngain = torch.linalg.solve(cov[:1, :1], cov[:1, 1:]).T\nconditional_mean = mu[1:] + gain @ (torch.tensor([2.])-mu[:1])\nconditional_cov = cov[1:, 1:] - gain @ cov[:1, 1:]\ntorch.testing.assert_close(conditional_mean, torch.tensor([2.6]))\ntorch.testing.assert_close(conditional_cov, torch.tensor([[3.36]]))\nprint(\"NLL:\", manual.tolist(), \"conditional mean/cov:\", conditional_mean.tolist(), conditional_cov.tolist())",
+        "codeExplanation": "批次轴 B 与事件轴 D 分开，三角求解后仅沿事件轴求和。条件高斯使用 solve 而非逆矩阵；1.6 的均值修正来自相关性，剩余方差 3.36 小于原方差 4。",
+        "lead": "多元高斯是由均值向量和协方差矩阵确定的连续分布。协方差决定不同方向的尺度与相关性；白化把这些尺度和相关性变换成单位协方差。先理解这个几何结构，才能解释条件高斯和对应的损失。",
+        "codeKind": "runnable"
+      },
+      {
+        "title": "稳定的 log-sum-exp 与温度缩放",
+        "body": [
+          "直接计算 \\(\\exp(1000)\\) 会溢出，而 Softmax 对统一平移不变，所以可先减去最大 logit。log-sum-exp 写成 \\(m+\\log\\sum_j\\exp(z_j-m)\\)，避免指数落在过大的范围；log_softmax 直接得到对数概率，避免先算一个极小概率再取对数。稳定实现保留原数学目标；直接截断分数则可能改变模型。",
+          "温度 \\(\\tau\\) 通过 \\(\\frac z\\tau\\) 改变概率分布的尖锐程度。\\(\\tau\\) 小时更集中，大时更平缓；正温度不改变最大 logit 的类别，但会改变置信度、采样分布和梯度尺度。将验证温度用于校准，与改变训练目标不是同一实验。判断分类器是否可靠时，准确率只检查最大类是否正确，校准还关心声称的概率与实际频率是否匹配。"
+        ],
+        "focus": {
+          "kind": "易错",
+          "title": "把置信度变高当成表征变好",
+          "explanation": "降低温度可以提高最大概率，却不增加模型输入的信息，也不一定提高准确率。",
+          "check": "同时报告准确率、概率校准和任务指标，记录温度使用在训练还是推理阶段。"
+        },
+        "id": "4",
+        "lead": "log-sum-exp 是一组数取指数、求和再取对数的运算，常用作概率归一化项；温度则调节分数差对概率集中程度的影响。前者需要稳定计算，后者会改变所表示的分布，不能把二者都理解成数值技巧。"
+      },
+      {
+        "title": "经验平均、采样分布与权重共同定义训练任务",
+        "body": [
+          "训练数据来自采集和筛选流程，未必等于部署分布。均匀抽帧使长轨迹更常出现，均匀抽轨迹再抽帧则给短轨迹更大相对权重；任务混合比同样改变实际优化的期望。若为了覆盖少数任务而过采样，再加一次逆频率权重，可能重复补偿。讨论“数据量”时应同时说明采样单位与抽样概率。",
+          "重要性加权可在支持集覆盖等条件下把一个分布下的期望改写为另一个分布下的期望，但极大权重会增加估计方差，截断权重又引入偏差。这不是必须在所有项目采用的技巧，而是提醒：数据采样不是训练目标之外的中性操作。至少建立不加权基线，按任务分别报告误差，并审查权重分母与有效标签是否一致。"
+        ],
+        "id": "6",
+        "lead": "经验平均是用有限样本的平均近似分布期望，采样权重决定哪些样本更常进入这个平均。改变抽帧、抽轨迹或抽任务的概率，也就在改变实际训练的分布。下面把采样和损失权重放在同一个目标中解释。"
+      },
+      {
+        "title": "输出参数化与评估",
+        "body": [
+          "阅读模型代码时先问网络输出是什么：类别 logits、分布均值、方差、噪声、速度，还是其他参数。张量都可能是 [B,H,D]，但只有理解输出含义，才能决定目标、损失和推理解码。比如生成模型回归速度的平方误差，并不直接等于最终动作空间的负对数似然，也不能无推导地用它比较两种参数化的模型质量。",
+          "从 logits 手算交叉熵，可以核对输出、概率、损失与梯度是否一致。评估还需检查分组结果、置信度和输入分布变化：一个数据集上的低平均损失可能被大量容易样本主导。错误标签、未来信息泄漏和错误归约也能产生看似良好的曲线，需要配合样本审查与独立验证。",
+          "若想证明条件真的被利用，可以固定图像或状态，仅替换一个有语义差异的指令，检查预测是否作出合理变化。条件敏感只是必要证据，随机扰动引起的任意变化不等于正确理解；需要构造有明确预期的对照。这样才能从“概率公式正确”走向“模型优化的是预期问题”。",
+          "概率语言把条件、随机结果和平均目标连接起来：先说明可用信息，再选分布与损失，最后用与目标一致的采样和指标检验。条件均值、似然和生成速度分别描述不同对象，不能因输出形状相同而互换。"
+        ],
+        "id": "7",
+        "lead": "输出参数化是用某一组数值描述预测对象的约定，例如类别分数、均值与方差、噪声或速度。相同张量形状可以承载不同对象，因此必须先定义输出是什么，再选择损失、解码与评估方式。"
+      }
+    ]
   },
   {
     "id": "mlp",

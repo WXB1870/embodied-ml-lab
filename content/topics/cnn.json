@@ -197,7 +197,11 @@
           "width": 331,
           "height": 159
         }
-      ]
+      ],
+      "predict": {
+        "ask": "输入宽度为 7，核宽为 3，步幅为 2，不填充且不空洞。输出有几列？",
+        "answer": "核的左端可以从 0、2、4 开始。再往右就越界了，所以共有 3 列。把输入宽度改成 8，仍然只有 3 列。"
+      }
     },
     {
       "id": "sharing-cost",
@@ -237,7 +241,8 @@
         "SmallCNN 读入 `[B,3,12,12]`。两层 3×3、stride=1、padding=1 卷积分别输出 `[B,8,12,12]` 和 `[B,12,12,12]`，各接一次 ReLU。卷积改变通道和每格的输入依赖，ReLU 改变响应但不移动网格。第二层内部一格在原图上有 5×5 理论感受野，并不意味着整个网络只能看到这块区域。",
         "分类路线上，全局平均池化（GAP）把每个通道的全部位置汇成一个均值，得到 `[B,12]`，再用 Linear 输出 `[B,2]` 的 logits。因此分类器可以从整张特征图汇集证据。定位路线可以保留 `[B,C,H,W]` 网格，使用热图或带位置的空间 token；回到原图时仍需知道这些格子中心落在哪里。",
         "举个信息丢失的反例：设某个通道只有一个强响应，放在左上角得到 \\(\\begin{bmatrix}4&0\\\\0&0\\end{bmatrix}\\)，放在右下角得到 \\(\\begin{bmatrix}0&0\\\\0&4\\end{bmatrix}\\)。两张特征图的空间平均相同，都是 1；任何只读这个均值的后续函数都无法区分这两个输入。这个结论只针对这里给定的特征图与读出：若上游把位置写进其他通道，分类网络仍可能保留任务所需的信息。",
-        "下表把空间几何和存算开销放回同一模型核对；MAC 按单张输入计，只含卷积和线性层的乘加，不是硬件延迟。想看训练与 Patch 投影的完整验证，读[SmallCNN 完整演示](#/learn/cnn-receptive-field?tab=code&anchor=demo-cnn-training-and-patches)；需要从热图输出坐标，可继续读[空间期望](#/learn/cnn-receptive-field?section=spatial-readout)。"
+        "下表把空间几何和存算开销放回同一模型核对；MAC 按单张输入计，只含卷积和线性层的乘加，不是硬件延迟。想看训练与 Patch 投影的完整验证，读[SmallCNN 完整演示](#/learn/cnn-receptive-field?tab=code&anchor=demo-cnn-training-and-patches)；需要从热图输出坐标，可继续读[空间期望](#/learn/cnn-receptive-field?section=spatial-readout)。",
+        "下一步把两只盒子都留在网格上。若指令从“拿红盒”换成“拿蓝盒”，怎样让读出的位置跟着变？在[下一课](#/learn/attention)先试一次加权平均。"
       ],
       "comparison": {
         "title": "贯穿案例 SmallCNN：逐层形状与成本",

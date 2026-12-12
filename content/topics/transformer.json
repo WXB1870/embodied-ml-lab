@@ -3,13 +3,11 @@
   "introLabId": "single-query-readout",
   "title": "Transformer：注意力、残差与序列建模",
   "subtitle": "从注意力梯度与信息路径，理解表示变换、因果训练和缓存。",
-  "lead": "Transformer 是一种以注意力进行位置间信息交换、以逐位置前馈网络处理特征，并用残差和归一化组合多层计算的神经网络架构。Attention 是其中的读取机制，不等于整个 Transformer；自回归也只是其中一种任务组织方式。本章用两层因果小模型，将四个输入位置映射为下一符号预测，先认识整网与各模块，再追踪前向、损失、梯度和缓存。",
+  "lead": "上一课让一个查询读出一条向量。假如给模型四个符号 [0,1,2,3]，要它预测接下来出现的符号，这条向量该交给谁？跟着位置 2 走一遍，看它怎样读前文、更新自己，最后为七个候选打分。",
   "minutes": 240,
   "prerequisites": [
     "attention",
-    "residual",
-    "normalization",
-    "embeddings"
+    "mlp"
   ],
   "relatedLessons": [
     "attention",
@@ -108,6 +106,7 @@
       "id": "tokens-and-axes",
       "title": "从四个输入位置到下一符号：先看完整模型",
       "body": [
+        "从第一行 [0,1,2,3] 开始。查表就是按整数取行，符号 2 取出第 2 号向量，里面有 8 个可训练的数。一个位置有 8 个数，4 个位置合起来就是 [4,8]。把第二条序列叠在前面，得到 [2,4,8]。",
         "一个 token 是某个位置上的特征向量，不必是一个词。语言模型把离散 ID 查表为向量；视觉模型可把图像 Patch 投影为向量；状态编码器可把关节位置、速度等投影为向量。序列的来源可以不同，但进入同一注意力模块后，各轴的含义必须明确。设输入 \\(X\\in\\mathbb{R}^{B\\times T\\times D}\\)：\\(B\\) 是互不相干的样本，\\(T\\) 是同一样本中的位置，\\(D\\) 是该位置携带的特征。",
         "主案例的完整序列是两条五符号序列：[[0,1,2,3,4],[3,4,5,6,0]]。前四个 ID 构成输入，后四个构成标签，所以 \\(B=2,T=4,D=8\\)；两头注意力取 \\(H=2,d_h=4\\)，层数记为 \\(N_{\\rm layer}=2\\)。Embedding 把输入变成 [2,4,8]，两个 Block 保持这个形状，最后读出头输出 [2,4,7] 的词表分数。第一条样本的位置 2 要预测符号 3，只能读取输入中的 0、1、2。七个 ID 只是教学符号，没有额外语言语义。",
         "阅读真实模型时，先记录每一段 token 对应什么：相机、图像格子、文本、状态、噪声动作、历史帧或特殊标记。再记录拼接顺序、长度、有效位和位置编号。来自同一时间的多相机 token、沿时间排列的动作 token，不应因为都在 T 轴上就被当成同一种顺序。一个良好的输入约定要能把输出位置映射回它的物理或语义来源。",
@@ -133,94 +132,6 @@
       ]
     },
     {
-      "id": "qkv-projections",
-      "title": "Q/K/V 投影与学习到的匹配函数",
-      "body": [
-        "自注意力中的 Q、K、V 通常都由同一层输入产生，却使用不同的可学习投影。Q 决定当前位置如何发起读取，K 决定每个候选位置如何参与匹配，V 携带被汇总的内容。这些是计算角色，不应预设某一头对应“物体”或“语言”。模型能否学到有用的分工取决于数据、目标和参数。",
-        "对单条序列，令输入为 \\(X\\in\\mathbb R^{T\\times D}\\)，并取 \\(W_Q,W_K\\in\\mathbb R^{d_h\\times D}\\)、\\(W_V\\in\\mathbb R^{d_v\\times D}\\)。点积 \\(q_i^\\top k_j=\\sum_{r=1}^{d_h}q_{ir}k_{jr}\\) 汇总各匹配通道的共同响应；学习投影决定哪些响应有用。独立的 Value 投影允许模型用用于匹配的属性选择位置，同时读取别的内容。Q/K/V 也可以共享部分参数，但这会约束函数族，并不是同一结构的无条件简化。",
-        "忽略偏置与位置编码，单头分数可写成 \\(S=XW_Q^\\top W_KX^\\top/\\sqrt{d_h}\\)。Q/K 学习的是一个双线性匹配函数，\\(W_Q\\text{ 与 }W_K\\) 不同，因此 S 通常不对称；不能把它默认当作对称距离或正定核。\\(\\exp(S_{ij})\\) 经行归一化后类似按输入动态选择邻居的核加权平均，但匹配关系本身会随这一层表示变化。",
-        "对于标准多头注意力，把 `[B,T,D]` 投影成三组 `[B,T,D]`，再先 reshape 为 `[B,T,H,d_h]`，最后 transpose 为 `[B,H,T,d_h]`。不能直接从 `[B,T,D]` reshape 到 `[B,H,T,d_h]`：元素数量虽然相同，原来相邻的通道和位置会被错误解释。打包 QKV 的 Linear(D,3D) 只是同时计算三个线性映射，拆分顺序必须与权重布局一致。",
-        "例如 \\(D=8,\\ H=2\\)，则 \\(d_h=4\\)。第一头和第二头分别处理四维投影特征，各自形成一张注意力矩阵。头维度不是从原图中固定切两块，也不是将 Batch 分成两组。先用小整数连续填充张量，再核对一个 token 的通道拆分，是定位轴错误的有效办法；只断言最终 shape 难以发现这类问题。",
-        "主案例在每个 Block 中先计算 `n1=norm1(x)`，再由 `packed=self.qkv(n1)` 得到 `[2,4,24]`。`chunk(3,-1)` 按 Q、K、V 拆成三个 `[2,4,8]`，随后每个张量先变成 `[2,4,2,4]`，再交换中间两轴，得到 `[2,2,4,4]`。这里第二轴是头、第三轴是位置；两层各有自己的 `qkv` 参数。RoPE 随后只作用于 Q/K 的最后一维通道对，不会改变这些尺寸。"
-      ],
-      "formula": "Q=XW_Q^\\top,\\ K=XW_K^\\top,\\ V=XW_V^\\top,\\qquad [B,T,D]\\rightarrow[B,T,H,d_h]\\rightarrow[B,H,T,d_h]",
-      "code": "q = q_proj(x).reshape(B, T, H, D // H).transpose(1, 2)\nk = k_proj(x).reshape(B, T, H, D // H).transpose(1, 2)\nv = v_proj(x).reshape(B, T, H, D // H).transpose(1, 2)",
-      "takeaway": "投影产生计算角色，reshape 拆分通道，transpose 才交换头轴和位置轴。",
-      "lead": "Q、K、V 投影是把当前表示分别转换成查询、匹配线索和待读取内容的可学习映射。分开这三种角色，使模型可以按一类特征选择位置、再读取另一类内容。下面将这个想法落实到同一个小模型的拆头过程。",
-      "codeKind": "fragment",
-      "codeExplanation": "这是三个独立投影的局部写法，依赖已定义的 torch、x、B/T/H/D 与三个 Linear。完整模型使用等价的打包 `qkv`，可在[完整实现](#/learn/transformer?tab=code&anchor=demo-tiny-causal-lm) 的 `CausalAttention.forward` 中运行。",
-      "figures": [
-        {
-          "src": "/assets/figures/transformer-attention-flow-v2.svg",
-          "title": "Attention 投影、头轴与读出形状",
-          "alt": "QKV 从 [2,4,24] 拆分并转为 [2,2,4,4]，Q/K 旋转后计算 Mask 和 Softmax，再读取 V、合头并投影回 [2,4,8]。",
-          "caption": "Q/K 打分并归一化后读取 V，各头读出再合并、投影回模型宽度。机制参考 [Attention Is All You Need §3.2](https://arxiv.org/abs/1706.03762)。",
-          "afterParagraph": 1,
-          "width": 1020,
-          "height": 810
-        }
-      ]
-    },
-    {
-      "id": "scaled-attention",
-      "title": "一次注意力读取：先匹配，再加权汇总",
-      "body": [
-        "对某一个 Query 向量 \\(q_i\\)，与所有 Key 向量 \\(k_j\\) 做点积，得到它对各位置的匹配分数。除以 \\(\\sqrt{d_h}\\) 后，沿 Key 轴做 Softmax，得到非负、和为一的权重，再加权求和 \\(V\\)。Query 长度 \\(L\\) 与 Key 长度 \\(S\\) 可以不同；结果的长度仍是 \\(L\\)，因为每个 Query 得到一个读出向量。\\(V\\) 的最后一维也可以与 Q/K 不同。",
-        "下面把一个头暂时缩成两个候选位置，先算出权重与读出。这个局部算例不替换开篇的训练任务；它帮助我们在处理 [2,2,4,4] 张量之前，分清哪些轴代表位置、哪些轴代表通道。",
-        "无 Dropout 且该行至少有一个可见 Key 时，每头输出是该头 Value 的凸组合，但这个结论只在 \\(AV\\) 处成立。Value 本身经过投影，后面还有输出投影、残差与非线性，不能据此说整个 Transformer 的输出必定位于原始 token 的凸包内。",
-        "回到同一个两层模型：完整前向中，Q/K/V 都是 `[2,2,4,4]`，`scores=q @ keys.transpose(-2,-1) / 2` 的后两轴才是 Query × Key。`allowed:[2,1,4,4]` 沿头轴广播，先遮蔽再 `softmax(-1)`，每个有效 Query 分别在四个候选 Key 中归一化。`weights @ values` 仍是 `[2,2,4,4]`，但最后一轴的含义已由 Key 位置变为 Value 通道；两个张量尺寸恰好相同，必须靠轴的含义区分。完整代码的 `inspect=True` 会保留这些中间量以核对数据流。",
-        "到这里已经得到每个头的读出，接下来要把各头合回一个 token 表示。关于缩放的协方差假设、Softmax Jacobian 和 Q/K/V 反传，见本章[训练后的回看](#/learn/transformer?section=attention-backward)；这些推导解释训练机制，不妨碍先组装完整前向。"
-      ],
-      "formula": "A=\\operatorname{softmax}_{\\rm Key}(QK^\\top/\\sqrt{d_h}),\\qquad O=AV",
-      "takeaway": "最后一维 Softmax 回答的是“这个 Query 应该从哪些 Key 位置读取”。",
-      "example": {
-        "title": "两个 Key 的注意力可以直接手算",
-        "steps": [
-          "假设缩放后的两个分数为 \\((0,\\ln3)\\)。指数为 \\((1,3)\\)，Softmax 权重为 \\((1/4,3/4)\\)。",
-          "两个 Value 分别是 \\((2,0)\\) 和 \\((0,4)\\)。加权和为 \\(\\tfrac14(2,0)+\\tfrac34(0,4)=(0.5,3)\\)，输出维度来自 Value。",
-          "如果第二个 Key 被屏蔽，Softmax 应在有效位置重新归一化，得到 \\((1,0)\\)，输出变成 \\((2,0)\\)。先算完整 Softmax 再把第二项置零而不重新归一化，只会得到 \\((0.5,0)\\)。"
-        ],
-        "conclusion": "Mask 改变的是有效归一化集合，不能把它简单理解为最终输出乘一个零。",
-        "afterParagraph": 2
-      },
-      "focus": {
-        "kind": "常用",
-        "title": "Attention 权重不是任务因果贡献的直接证明",
-        "explanation": "某个位置得到高权重，只说明在这一层、这一头、当前值投影与归一化下参与了加权汇总。后续残差、输出投影和其他头都会影响最终结果。不能仅凭热力图声称模型依赖了某个真实物体或因果线索。",
-        "check": "除看权重外，再固定其他输入，对相关信息做有控制的替换或遮挡，比较输出变化，并检查扰动是否产生了分布外输入。"
-      },
-      "lead": "缩放点积注意力用 Query 与各 Key 的点积打分，调整尺度并经过 Softmax 后，对 Value 作加权汇总。这定义了一次完整的内容读取。先手算一个最小例子，再把同一操作放回主案例；缩放假设与反向传播留到模型和损失组装完后推导。"
-    },
-    {
-      "id": "heads-and-output",
-      "title": "多头合并与输出投影",
-      "body": [
-        "每一头得到 `[B,H,L,d_v]` 的结果后，先把头轴换回位置后面，再合并为 `[B,L,H×d_v]`，最后经过输出投影 \\(W_O\\)。输出投影能够混合不同头的结果；多头注意力通常不是简单把各头平均。若使用标准设置 \\(d_v=d_h,\\ Hd_h=D\\)，则输出仍是 `[B,L,D]`，可以与输入残差相加。",
-        "transpose 可能产生非连续视图。随后使用 reshape 会在必要时复制；使用 view 通常需要先 contiguous。应当先明确轴排列，再选择是否需要复制，不能以消除报错为目的随意 reshape。第一份演示把整个多头前向拆开，并把 Q、K、V、\\(W_O\\) 对应输入和参数的梯度逐一与 SDPA 路径比较。",
-        "在输入输出宽度均为 D、所有头宽度合计 D 的标准 MHA 中，四个无偏置投影约有 \\(4D^2\\) 个参数；若每个投影有偏置，则再加 \\(4D\\)。序列越长，注意力计算和中间激活越大，但这些投影的参数量不会乘 T。交叉注意力的上下文宽度不同、或 GQA 使用较少 KV 头时，需要重新按真实矩阵尺寸计算，不能继续套用这一参数式。",
-        "多头增加的关键是多个输入相关的读取矩阵，而不只是把一个宽向量拆开。忽略偏置、以行向量表示单条样本中的 Token，令 \\(A_h\\in\\mathbb{R}^{T\\times T}\\) 为第 \\(h\\) 头的注意力矩阵，\\(W_V^{(h)}\\in\\mathbb{R}^{d_v\\times D}\\)，输出投影对应这一头的分块 \\(W_O^{(h)}\\in\\mathbb{R}^{D_{\\mathrm{out}}\\times d_v}\\)，则 \\(Y=\\sum_h A_hXB_h\\)，其中 \\(B_h=(W_V^{(h)})^\\top(W_O^{(h)})^\\top\\)。各头先按不同 \\(A_h\\) 汇集位置，再由 \\(B_h\\) 选择和重组通道。此式对每个给定输入成立，但 \\(A_h\\) 自身仍依赖 \\(X\\)，不能据此把整层当作固定线性映射。",
-        "如果所有头恰好学到相同 A，那么 \\(Y=AX\\bigl(\\sum_h B_h\\bigr)\\)，位置混合可以合并为一套共享权重；不同 \\(A_h\\) 则允许不同通道子空间采用不同的位置混合。这解释了多头设计提供的选择空间，而不是证明训练后每个头必然承担独立语义。某些头可能冗余，头的编号也没有预先指定的物理含义。",
-        "固定总宽度 \\(D\\) 时，增加头数同时减小每头 \\(d_h\\)。未归一化的 \\(QK^\\top\\) 秩至多 \\(d_h\\)，但逐行 Softmax 不是保秩操作：例如 \\(q=k=(0,1,2)^\\top\\)，打分矩阵秩为 1，归一化后却是满秩的 \\(3\\times3\\) 矩阵。头宽限制了打分的双线性因子分解，不等于给最终注意力矩阵施加同一个秩上界。头数增加在读取模式数量、每头匹配维度和实现开销之间作交换；效果不保证单调提升，应结合固定宽度与参数预算判断。",
-        "主案例中的 `per_head:[2,2,4,4]` 先转为 `[2,4,2,4]`，再合并为 `[2,4,8]`；`self.out` 仍输出 `[2,4,8]`，因此才能加回残差输入。代码打印的 `merged` 与 `attention_output` 对应这两步。即使每头最后一维与 Token 数都恰好是 4，也应按明确的 transpose 顺序合头，不能依赖尺寸巧合。"
-      ],
-      "formula": "\\begin{aligned}Y&=\\operatorname{Concat}(Z_1,\\ldots,Z_H)W_O^\\top=\\sum_{h=1}^H A_hXB_h\\\\ B_h&=(W_V^{(h)})^\\top(W_O^{(h)})^\\top\\\\ A_1=\\cdots=A_H=A&\\ \\Longrightarrow\\ Y=AX\\sum_h B_h\\\\ N_{\\rm param}&=4D^2+4D\\quad\\text{(standard MHA with biases)}\\end{aligned}",
-      "code": "merged = per_head.transpose(1, 2).reshape(B, L, H * d_v)\ny = out_proj(merged)",
-      "takeaway": "每头独立读取，输出投影负责重新组合，残差接口要求输出宽度匹配。",
-      "example": {
-        "title": "按数值索引检查拆头和合头",
-        "steps": [
-          "沿用主案例 `[B=2,T=4,D=8]`，使用 \\(H=2\\) 个头、每头 \\(d_h=4\\)。先 reshape 得到 `[2,4,2,4]`，再 transpose(1,2) 得到 `[2,2,4,4]`。",
-          "对样本 0、token 1，第一个头来自投影后通道 0..3，第二个头来自通道 4..7。检查这八个数，才能分辨两个尺寸均为 4 的轴。",
-          "按相反顺序交换轴、合并通道，得到 `[2,4,8]`；输出投影混合各头内容，再进入第一条残差。"
-        ],
-        "conclusion": "拆头是在每个token内部切分通道，不能让时间位置混进head维度。",
-        "afterParagraph": 1
-      },
-      "lead": "多头注意力并行执行多套投影与读取，再拼接各头结果，用输出投影混合回模型宽度。各头可以选择不同位置关系，输出投影则把这些读出接回同一个表示。下面先追踪合头，再分析参数与表达限制。",
-      "codeKind": "fragment",
-      "codeExplanation": "局部片段依赖 `per_head`、B/L/H/d_v 和输出投影。对应[完整实现](#/learn/transformer?tab=code&anchor=demo-tiny-causal-lm) 中 `CausalAttention.forward` 的最后三步；其中自注意力使用 L=T=4、d_v=4。"
-    },
-    {
       "id": "block-and-normalization",
       "title": "把读取结果加回表示：组成可堆叠的 Block",
       "body": [
@@ -239,7 +150,21 @@
       "takeaway": "残差、归一化范围与顺序都是模型计算的一部分，不只是训练技巧。",
       "lead": "Transformer Block 是可以重复堆叠的基本网络单元，通常将注意力、逐位置 FFN、残差连接与归一化组合在一起。主案例的 Pre-LN Block 先读取上下文，再处理更新后的特征，每次都把分支结果加回原表示。先看完整结构，再展开 FFN。",
       "codeKind": "fragment",
-      "codeExplanation": "这是 Block 的两行核心计算，依赖 attention、两个 norm、ffn 和 dropout。[完整实现](#/learn/transformer?tab=code&anchor=demo-tiny-causal-lm) 的 `Block.forward` 额外展开 FFN 维度、无效 Query 清零和缓存返回；训练态 Dropout 为 0.1，数值对照在 eval 下关闭。"
+      "codeExplanation": "这是 Block 的两行核心计算，依赖 attention、两个 norm、ffn 和 dropout。[完整实现](#/learn/transformer?tab=code&anchor=demo-tiny-causal-lm) 的 `Block.forward` 额外展开 FFN 维度、无效 Query 清零和缓存返回；训练态 Dropout 为 0.1，数值对照在 eval 下关闭。",
+      "example": {
+        "title": "两次相加用的是哪一个输入？",
+        "afterParagraph": 1,
+        "steps": [
+          "把当前行缩成两维，输入为 [1,2]。假定归一化和注意力计算完毕，分支给出 [0.5,−1]。第一次相加得 [1.5,1]。",
+          "让前馈分支读取更新后的行。假定分支输出 [−0.5,0.2]，第二次相加得到 [1,1.2]。",
+          "若第二次又拿原始 [1,2] 相加，会得到 [0.5,2.2]。形状完全正确，注意力更新却被跳过了。"
+        ],
+        "conclusion": "这里给定两个分支的输出，只检查相加顺序。完整模型在每层重新计算这两个分支。"
+      },
+      "predict": {
+        "ask": "让 FFN 分支输出全零，整个 Block 会原样返回 [1,2] 吗？",
+        "answer": "第一次相加已经把表示更新为 [1.5,1]。第二次只加零，最终仍是 [1.5,1]。要得到原输入，还需要注意力分支的输出也为零。"
+      }
     },
     {
       "id": "ffn-and-gating",
@@ -258,36 +183,6 @@
       "codeExplanation": "为对应公式，这段使用列向量和 `W@x`；模型处理一批行向量时通常写 `x@W.T`。两项分别计算门控与内容支路的导数，合起来才与 autograd 一致。无偏置只为简化记号，不改变乘积求导的两条路径。",
       "lead": "前馈网络（FFN）是在每个 Token 上独立应用、参数共享的多层感知机。它对注意力已经汇入的上下文作非线性通道变换，本身不再读取其他位置。主案例使用 8→32→8 的 GELU 分支，再以 SwiGLU 作为门控变体比较。",
       "codeKind": "runnable"
-    },
-    {
-      "id": "position-and-rope",
-      "title": "位置编码与 RoPE",
-      "body": [
-        "在没有位置编码、且所有位置可见性对称时，自注意力对 Token 的共同置换具有等变性：输入一起重排，输出也相应重排。序列任务需要区分位置或相对关系，因此可加入位置向量、正弦编码、相对偏置或 RoPE。因果 Mask 还提供读取顺序，但它不等同于预训练模型采用的位置机制。主案例不额外把绝对位置向量加到 Embedding，而是在每层 Q/K 投影之后使用 RoPE。",
-        "先研究两个通道。对列向量 \\(z=(z_0,z_1)^\\top\\)，位置 \\(m\\) 的角度是 \\(m\\omega\\)，其中 \\(\\omega\\) 为该通道对的固定频率。二维旋转把它变成 \\(R(m\\omega)z=(z_0\\cos m\\omega-z_1\\sin m\\omega,\\ z_0\\sin m\\omega+z_1\\cos m\\omega)^\\top\\)。记旋转结果为 \\(\\widetilde q_m=R(m\\omega)q\\)、\\(\\widetilde k_n=R(n\\omega)k\\)。三角恒等式给出 \\(R(\\alpha)^\\top R(\\beta)=R(\\beta-\\alpha)\\)，于是两个不同位置的点积可以写成 \\((R(m\\omega)q)^\\top R(n\\omega)k=q^\\top R((n-m)\\omega)k\\)。位置以相对差进入匹配，而 Q/K 的内容仍参与点积。",
-        "可手算的例子取 \\(q=k=(1,0)^\\top\\)、\\(\\omega=\\pi/6\\)、\\(m=1,n=3\\)。旋转后分别为 \\((\\sqrt3/2,1/2)\\) 和 \\((0,1)\\)，点积为 \\(1/2=\\cos(2\\pi/6)\\)。将两个位置一起平移 2，角度变为 \\(\\pi/2\\) 与 \\(5\\pi/6\\)，点积仍为 1/2。图上的两组向量直接展示“共同平移不改变这对固定内容的相对匹配”，而不是说实际模型的上下文表示在任意平移后都不变。",
-        "扩展到偶数头宽时，把最后一维切成相邻的二维对。主案例 \\(d_h=4\\) 包含通道 (0,1) 与 (2,3)，使用 \\(\\omega_r=10000^{-2r/d_h}\\)、\\(r=0,1\\)，所以两组频率分别是 1 与 0.01。`apply_rope` 中 `positions:[T]` 与 `inv_freq:[d_h/2]` 外积产生 `[T,d_h/2]` 的角度，再广播到 Batch 和 Head；两对旋转后重组回 `[B,H,T,d_h]`。上面的 \\(\\pi/6\\) 只为使图形与手算清晰，不是代码模型使用的频率。",
-        "正交性给出 \\(\\|R(m\\omega)z\\|_2=\\|z\\|_2\\)，所以这一步保留每个向量的范数，却会改变不同位置向量的夹角和点积。它也不保证每个点积随距离单调减小：上述单位向量在距离 0、2、6、12 时，点积依次为 1、1/2、−1、1。多频率及内容决定最终分数，不能把距离衰减的总体分析解释成所有样本的逐点单调定理。",
-        "缓存时使用的是旋转后的 Key。若已有 \\(P\\) 个 Token，新片段的位置是 \\(P,P+1,\\ldots\\)，不能重置为零，也不能把历史 Key 再旋转一遍。`CausalAttention.forward` 先由 `past_len` 计算 `positions`，仅旋转新 Q/K，随后把新 K 与旧 K 拼接。因果 Mask 也使用同一组全局位置；两者只有一个正确，完整前向与缓存仍不会等价。",
-        "不同实现可以使用相邻通道配对或前后半维配对，也可以只旋转部分通道。布局、频率基数、缩放规则和预训练权重必须配套。图像网格、相机、机器人执行时间与生成时间还可能有独立位置机制；本例的一维整数位置不代表它们都能直接使用相同编号。[RoFormer 原论文](https://arxiv.org/abs/2104.09864)给出二维与多维构造，练习中的手写 RoPE 再以显式旋转矩阵检验前向与梯度。"
-      ],
-      "formula": "\\begin{aligned}R(\\phi)&=\\begin{bmatrix}\\cos\\phi&-\\sin\\phi\\\\\\sin\\phi&\\cos\\phi\\end{bmatrix}\\\\\\widetilde q_m^\\top\\widetilde k_n&=q^\\top R(m\\omega)^\\top R(n\\omega)k=q^\\top R((n-m)\\omega)k\\\\\\omega_r&=10000^{-2r/d_h},\\quad r=0,\\ldots,d_h/2-1\\end{aligned}",
-      "takeaway": "位置机制、索引和配对布局必须一起匹配；shape 相同并不能保证缓存等价。",
-      "lead": "位置编码是向序列计算提供位置或相对关系的机制。RoPE 通过按位置旋转 Q/K 的成对通道，使匹配包含相对位置差；它不同于在输入上加绝对位置向量。下面从无位置时的对称性开始，说明为何需要它及怎样计算。",
-      "code": "import math\nimport torch\n\ndtype = torch.float64\ndef rotate(z, angle):\n    c, s = math.cos(angle), math.sin(angle)\n    return torch.tensor([[c, -s], [s, c]], dtype=z.dtype) @ z\n\nq = k = torch.tensor([1., 0.], dtype=dtype)\nomega, m, n = math.pi / 6, 1, 3\nqm, kn = rotate(q, m * omega), rotate(k, n * omega)\ndot = qm @ kn\nrelative = q @ rotate(k, (n - m) * omega)\nshifted = rotate(q, (m + 2) * omega) @ rotate(k, (n + 2) * omega)\ntorch.testing.assert_close(dot, torch.tensor(0.5, dtype=dtype))\ntorch.testing.assert_close(dot, relative)\ntorch.testing.assert_close(dot, shifted)\ntorch.testing.assert_close(qm.norm(), q.norm())\ntorch.testing.assert_close(kn.norm(), k.norm())\nprint(\"rotated q/k:\", qm.tolist(), kn.tolist())\nprint(\"original / relative / shifted:\", dot.item(), relative.item(), shifted.item())\nprint(\"distance 0,2,6,12:\", [round(math.cos(d * omega), 6) for d in (0, 2, 6, 12)])\n",
-      "codeKind": "runnable",
-      "codeExplanation": "这段确定性二维算例与图中的角度相同，验证范数、相对点积和共同平移。完整模型的 `apply_rope` 把相同计算向量化到 `[2,2,4,4]`，采用标准基数 10000；代码页还验证全序列与多种缓存分块的输出和所有参数梯度。",
-      "figures": [
-        {
-          "src": "/assets/figures/rope-roformer-figure1.svg",
-          "title": "RoFormer 原论文 Figure 1：成对通道旋转",
-          "alt": "RoFormer 原图：上部展示二维 Query/Key 随位置旋转，下部将通道配对并为不同位置施加不同旋转角。",
-          "caption": "先看上部二维情形：位置 m 决定旋转角；再看下部，不同颜色表示不同通道对，每对使用自己的频率，并在每个位置重复同一旋转规则。旋转用于 Q/K 匹配，不是在输入上另加一个位置向量。原图：[Su et al., Figure 1](https://arxiv.org/html/2104.09864v5#S3.F1)；[放大查看](/assets/figures/rope-roformer-figure1.svg)。本节数值算例仍用于手算相对角差。",
-          "afterParagraph": 3,
-          "width": 1083,
-          "height": 605
-        }
-      ]
     },
     {
       "id": "mask-contract",
@@ -343,159 +238,14 @@
       "codeExplanation": "接口对照片段，依赖 F、q/k/v、allowed 与 allowed_2d；完整可运行的手写及 SDPA 对照见代码页 `manual-mha`。本章统一用 True 表示允许，在库边界才转换。"
     },
     {
-      "id": "visibility-patterns",
-      "title": "多层可见性与间接泄漏",
-      "body": [
-        "第一层可以依据原始特征匹配，下一层则依据已经汇集的上下文重新形成 Q/K/V。即使两层 Mask 相同，数值注意力矩阵通常也不同；即使一层已经全局可见，额外层仍可对上下文进行非线性重组，而不只是扩大可达范围。下面先用共享恒等投影的两层小例子隔离这一机制：参数完全相同，但输入表示改变，读取权重仍会改变。它不证明加深总能改善任务，只说明重复使用第一层的固定权重一般不是同一个计算。",
-        "因果自注意力允许第 i 个 Query 读取 \\(j\\le i\\) 的 Key。训练时仍可以一次计算所有位置；矩阵的下三角约束保证每个预测只能使用其条件中允许的信息。双向注意力允许当前位置读取前后有效 token，适合编码整段已知观测；它不能直接用于要求严格自回归的下一 token 训练，否则可能读到答案。",
-        "设前缀长度为 \\(P\\)。一种前缀布局是 [观测或文本前缀, 动作区]：前缀内部双向读取，前缀不能读取动作区，动作区可以读取前缀。动作区内部采用因果还是双向可见性，取决于训练目标。若逐 token 预测离散动作，通常需要按相应生成顺序限制；若动作区输入的是同一去噪时刻的整块噪声动作，可以允许块内双向交互。这里描述的是一种可用设计，不是所有 VLA 的统一结构。",
-        "多层堆叠时，间接路径同样重要。若第一层前缀读到了动作真值，第二层动作即使只读前缀，也可能发生标签泄漏。正确性要检查所有层的连接与输入构造。观测历史与未来真值、生成时间 t 与机器人执行时间、语言顺序与动作区顺序也应区分。第三项练习专门用带历史偏移的位置构建非方形因果 Mask，避免缓存时错误地从零重新编号。",
-        "更一般地，将前两层可能读取的关系分别记为布尔矩阵 \\(M^{(0)},M^{(1)}\\)：若存在中间位置 \\(j\\)，使 \\(M^{(1)}_{ij}\\) 与 \\(M^{(0)}_{jk}\\) 都为真，输入位置 \\(k\\) 就可能影响第二层输出位置 \\(i\\)。下三角关系在这种路径组合下仍是下三角，因此每层因果、所有其他算子逐位置，才构成归纳证明。前缀缓存也使用同一逻辑：只要任一上游路径把动态动作或时间调制写入前缀，前缀 K/V 就不再是固定量。注意力分数依赖输入，不能把数值注意力矩阵直接相乘当作完整模型的贡献解释。",
-        "可以把上述归纳写成可检查的布尔递推。以输入表示为第 0 层，令 \\(M^{(\\ell)}_{ij}\\) 表示从第 \\(\\ell\\) 层到第 \\(\\ell+1\\) 层的变换中，输出位置 \\(i\\) 允许读取输入位置 \\(j\\)；加入残差自边后 \\(R^{(\\ell)}=I\\lor M^{(\\ell)}\\)。令 \\(D^{(0)}=I\\)，递推 \\(D^{(\\ell+1)}_{ik}=\\bigvee_j[R^{(\\ell)}_{ij}\\land D^{(\\ell)}_{jk}]\\)，则这里的布尔矩阵 \\(D^{(\\ell)}\\) 描述原输入到该层可能存在的路径，与通道宽度符号区分理解。这个分析假设 FFN、归一化及其他操作均逐 Token，且可见性本身不读取被禁止的输入；跨时间 BatchNorm、全序列池化或依赖未来数据的动态 Mask 都需要额外的边。",
-        "没有路径是结构性的独立性证据：在假设成立时，改变输入 k 不会改变输出 i。有路径只是可能依赖，不保证某个样本的 Jacobian 非零，因为参数退化、饱和或路径抵消都可能使导数为零；一次局部梯度为零也不能证明全局无依赖。后面的第三份实现同时使用布尔可达性、完整 token Jacobian、有限差分和输入扰动，分别检查结构、局部导数及实际输出。",
-        "反例只需两层：第一层允许 token 0 读未来 token 3，第二层的 token 1 虽然只读 0、1，仍会沿 \\(3\\to0\\to1\\) 受到未来影响。对缓存也相同：即使第一层前缀 K/V 来自固定输入，只要前缀在该层读过动态动作，第二层的前缀 K/V 就已经改变。代码检验的是第二层缓存，而不只比较容易保持不变的原始前缀投影。",
-        "主案例的两层 `Block` 都使用相同的下三角可见性，LayerNorm 和 FFN 均逐 Token，因此从输入到两层输出的所有路径都保持时间方向。第三份实现把第一层的 \\(3\\to0\\) 边打开，第二层位置 1 便可沿 \\(3\\to0\\to1\\) 读取未来；代码用这一对照检查跨层的间接依赖。"
-      ],
-      "formula": "\\begin{aligned}R^{(\\ell)}&=I\\lor M^{(\\ell)},\\qquad D^{(0)}=I\\\\ D^{(\\ell+1)}_{ik}&=\\bigvee_j\\left(R^{(\\ell)}_{ij}\\land D^{(\\ell)}_{jk}\\right)\\\\ M_{ij}^{\\rm prefix}&=\\begin{cases}j<P,&i<P\\\\ \\mathrm{true},&i\\ge P\\ \\text{(bidirectional action block)}\\end{cases}\\end{aligned}",
-      "bullets": [
-        "因果语言块：只允许读取当前及以前的位置。",
-        "双向观测块：读取有效观测，不读取未知未来或监督答案。",
-        "混合前缀布局：明确每个区域之间是否允许信息流动，并在所有层保持约定。"
-      ],
-      "takeaway": "先由预测目标决定合法条件，再选择 Attention Mask。",
-      "lead": "多层可见性描述信息经过若干层连接后，可能从哪些原始输入到达当前输出。单层 Mask 约束的是直接读取，多层还会产生间接路径。下面沿两层模型说明表示更新、因果性以及间接泄漏。",
-      "code": "import math\nimport torch\n\nx = torch.tensor([[1., 0.], [0., 2.], [-1., 1.]], dtype=torch.float64)\ndef layer(z):\n    weights = torch.softmax(z @ z.T / math.sqrt(z.shape[-1]), dim=-1)\n    return z + weights @ z, weights\n\nh, a_first = layer(x)\ny, a_second = layer(h)\nfrozen_readout = h + a_first @ h\nassert not torch.allclose(a_first, a_second)\nassert not torch.allclose(y, frozen_readout)\ntorch.testing.assert_close(a_first.sum(-1), torch.ones(3, dtype=x.dtype))\ntorch.testing.assert_close(a_second.sum(-1), torch.ones(3, dtype=x.dtype))\nprint(\"通过：相同投影与可见性下，更新后的表示改变了第二层读取权重。\")\n",
-      "codeExplanation": "这里关闭位置编码、FFN 和学习投影，只保留内容匹配与残差，避免把不同参数的影响混入对照。frozen_readout 刻意重复使用第一层权重；它与真正重新计算第二层注意力不同。多层可达性和完整梯度的验证见代码页中对应实现。",
-      "codeKind": "runnable",
-      "figures": [
-        {
-          "src": "/assets/figures/transformer-two-layer-reachability-v2.svg",
-          "title": "两层 Mask 的间接泄漏路径",
-          "alt": "第一层额外允许 token 0 读 token 3，第二层仍采用因果 Mask，但输出 1 可以沿输入 3、第一层 0、第二层 1 的路径受未来影响。",
-          "caption": "第一层的位置 0 读取输入 3，第二层的位置 1 再读取中间位置 0，形成 3→0→1 的间接路径。因果注意力参考 [Attention Is All You Need §3.1](https://arxiv.org/abs/1706.03762)。",
-          "afterParagraph": 8,
-          "width": 1020,
-          "height": 470
-        }
-      ]
-    },
-    {
-      "id": "padding-and-empty",
-      "title": "Padding、无效 Query 与全遮蔽行",
-      "body": [
-        "Key Padding Mask 阻止其他位置读取无效 Key，但不自动说明无效 Query 的输出应该怎样处理。一个 Padding Query 仍可能读到有效上下文并输出非零向量；若随后平均池化、计算辅助 Loss 或把输出送入其他模块，就需要另外处理 Query 的有效位。只在输入处把 Padding embedding 置零，也不能阻止投影偏置和位置编码再次产生非零状态。",
-        "若一整行 Query 没有任何可见 Key，把该行分数全设为负无穷再直接 Softmax，常见手写实现会出现无定义的归一化，产生 NaN。仅将负无穷替换为绝对值很大的有限负数不能解决问题：全行都是同一数值时会得到均匀权重，错误地读取所有 V。可选约定包括拒绝此输入，或将空行的注意力输出定义为零；具体选择应随任务明确说明。",
-        "手写 Attention 对全遮蔽行输出零：先识别 `has_key`，在 Softmax 前把空行临时替换成安全的有限分数，再将禁止位置权重置零。这样空行最终所有权重均为零，且反向保持有限。对照官方函数时也显式包上相同的空行策略，避免依赖某一内核版本的隐含行为。需要注意，注意力输出为零以后，带偏置的 \\(W_O\\)、残差和后续 FFN 仍可产生非零最终状态；若约定要求无效位置为零，要在合适的模块边界再次处理。",
-        "主案例完整训练支持每条至少一个有效位置的右补齐，最后在 Block 与输出头边界清零无效 Query。缓存演示则仅接受等历史长度、全部有效的序列；带 Padding 的完整前向返回 `cache=None`。这项简化避免在没有保存历史有效位和每样本位置编号时错误复用缓存；通用变长 Batch 的缓存需要额外元数据，不能仅凭一个 `[B,H,P,d_h]` 张量恢复。"
-      ],
-      "formula": "h_i=\\mathbb{1}\\!\\left[\\sum_j\\mathrm{allowed}_{ij}>0\\right],\\qquad Z_i=0\\ \\text{when }h_i=0",
-      "code": "has_key = allowed.any(dim=-1, keepdim=True)\nscores = scores.masked_fill(~allowed, float('-inf'))\nsafe_scores = torch.where(has_key, scores, torch.zeros_like(scores))\nweights = safe_scores.softmax(-1).masked_fill(~allowed, 0.0)\nz = weights @ v",
-      "takeaway": "空行必须先定义语义，再保证前向与反向都符合这一语义。",
-      "focus": {
-        "kind": "易错",
-        "title": "全遮蔽行需要明确约定",
-        "explanation": "若一行所有分数均为负无穷，普通稳定Softmax中的“减去行最大值”会遇到负无穷减负无穷。用一个很大的负数替代也不自动正确：所有分数相同会产生均匀分布，仍然读入无效Value。",
-        "check": "教学实现对全无效Query规定零输出，并检查反向梯度有限；不要假定不同API、精度和内核的空行行为相同。"
-      },
-      "lead": "Padding 是为统一存储长度加入的无效位置；全遮蔽行是某个 Query 没有任何合法 Key 的情况。前者需要分别处理输入读取、Query 输出与损失，后者还需要定义空集合读出的数值行为。",
-      "codeKind": "fragment",
-      "codeExplanation": "局部核心依赖 torch、有限 scores、布尔 allowed 与 v。可独立运行的完整边界检查见 `safe-masked-attention` 练习；`CausalAttention.forward` 在同一安全归一化后继续处理输出偏置和无效 Query。"
-    },
-    {
-      "id": "cross-attention",
-      "title": "Cross-Attention 与条件压缩",
-      "body": [
-        "交叉注意力让一组 Query 读取另一组 Key/Value。例如动作查询 \\(X\\in\\mathbb{R}^{B\\times L\\times D}\\)，视觉语言上下文 \\(C\\in\\mathbb{R}^{B\\times S\\times D_{\\mathrm{context}}}\\)。Q 由 X 投影，K 和 V 由 C 投影；输出为 L 个读出向量，而不是 S 个。Query 可以是有内容的动作特征，也可以是学习得到的查询向量；固定数量的查询可用于从较长上下文提取有限个表示。",
-        "Q 和 K 的最后一维必须一致，才能做点积；V 的维度可以另选，只需输出投影承接。两边原始特征宽度不必相同，因为线性层可以映射到公共注意力空间。注意力不是把两个序列先沿 Batch 轴堆叠：样本 b 的动作查询只能读取样本 b 的上下文，除非任务显式定义跨样本检索。",
-        "先去掉 Batch 和 Head 以便手算，取两个 Query 与三个条件位置，Q/K 宽度为 2。令 \\(Q=\\sqrt2\\ln 2\\,I_2\\)，K 的三行依次为 (1,0)、(0,1)、(0,0)，V 的三行依次为 (2,0)、(0,4)、(2,2)。两个 Query 的缩放分数分别为 \\((\\ln 2,0,0)\\) 与 \\((0,\\ln 2,0)\\)，所以权重是 \\((1/2,1/4,1/4)\\) 和 \\((1/4,1/2,1/4)\\)。输出分别为 \\((1.5,1.5)\\)、\\((1,2.5)\\)：同一组条件通过不同 Query 产生不同读取。",
-        "现在只保留前两个上下文位置，Query 数仍是 2。分数的行分母由 \\(2+1+1=4\\) 变为 \\(2+1=3\\)，两行权重变为 \\((2/3,1/3)\\) 与 \\((1/3,2/3)\\)，输出为 \\((4/3,4/3)\\) 和 \\((2/3,8/3)\\)。输出长度没有随上下文长度改变，但内容改变了；把第三列权重直接清零而不重新归一化会得到另一个结果。下方代码同时检查“裁去第三个 Key”与“在 Softmax 前屏蔽第三个 Key”等价。",
-        "Cross-Attention 的一次读出并不能保证保留全部空间细节。若视觉骨干先把所有 Patch 平均成一个向量，则后面的 Query 无法恢复已被丢弃的精细位置信息。是否需要保留 Patch 网格、多尺度或相机标识，要根据任务验证。后训练中还应区分冻结骨干参数与切断其计算图：骨干不更新参数，不代表经过骨干的所有上游梯度都应被截断。",
-        "压成一个有效条件 token 后，\\(\\operatorname{softmax}([s])\\) 恒等于 \\([1]\\)。在无注意力 Dropout 时，每个 Query 的读出都等于同一个 V，Q/K 在这条路径上的梯度为零，不能再按查询选择不同空间位置。Value 和输出投影仍可学习，残差仍可保留 Query 的信息，所以这不等于整个块成为常量。需要区分“把条件向量加给每个查询”与“让查询检索一组条件”的机制。",
-        "将它放回主案例的尺寸，四个动作或目标 Query 可以保持 `[2,4,8]`，外部条件则是 `[2,S,D_context]`；两头分数变成 `[2,2,4,S]`，每头输出仍是 `[2,2,4,4]`。需要分别构造 Query 投影 `Linear(8,8)` 与 Key/Value 投影 `Linear(D_context,8)`，而不能继续对同一个 x 使用 packed QKV。主案例本身是 decoder-only，没有偷偷增加 Cross-Attention；已有 `manual-mha` 实现独立验证非方形交叉注意力及全部六组输入／参数梯度，下面的原论文图再说明它在 Encoder–Decoder 中的位置。"
-      ],
-      "formula": "\\begin{aligned}Q&=\\sqrt2\\ln 2\\begin{bmatrix}1&0\\\\0&1\\end{bmatrix},\\quad K=\\begin{bmatrix}1&0\\\\0&1\\\\0&0\\end{bmatrix},\\quad V=\\begin{bmatrix}2&0\\\\0&4\\\\2&2\\end{bmatrix}\\\\ A&=\\operatorname{softmax}_{\\rm row}(QK^\\top/\\sqrt2)=\\begin{bmatrix}1/2&1/4&1/4\\\\1/4&1/2&1/4\\end{bmatrix}\\\\ O&=AV=\\begin{bmatrix}3/2&3/2\\\\1&5/2\\end{bmatrix}\\end{aligned}",
-      "takeaway": "Query 决定输出位置，Key 决定匹配，Value 决定被读取的内容。",
-      "lead": "Cross-Attention 是让一组位置的 Query 读取另一组条件的 Key/Value 的注意力。输出位置由 Query 数量决定，条件序列可以更长或更短。它是主案例之外的一种连接方式，先用独立算例认识，再比较条件压缩。",
-      "code": "import math\nimport torch\n\ndtype = torch.float64\nq = (math.sqrt(2) * math.log(2) * torch.eye(2, dtype=dtype)).requires_grad_()\nk = torch.tensor([[1., 0.], [0., 1.], [0., 0.]], dtype=dtype, requires_grad=True)\nv = torch.tensor([[2., 0.], [0., 4.], [2., 2.]], dtype=dtype, requires_grad=True)\n\ndef read(q, k, v, allowed=None):\n    score = q @ k.T / math.sqrt(q.shape[-1])\n    if allowed is not None:\n        score = score.masked_fill(~allowed, -torch.inf)\n    weight = score.softmax(-1)\n    return weight, weight @ v\n\na3, o3 = read(q, k, v)\na2, o2 = read(q, k[:2], v[:2])\nam, om = read(q, k, v, torch.tensor([[1, 1, 0], [1, 1, 0]], dtype=torch.bool))\ntorch.testing.assert_close(a3, torch.tensor([[.5, .25, .25], [.25, .5, .25]], dtype=dtype))\ntorch.testing.assert_close(o3, torch.tensor([[1.5, 1.5], [1., 2.5]], dtype=dtype))\ntorch.testing.assert_close(o2, torch.tensor([[4/3, 4/3], [2/3, 8/3]], dtype=dtype))\ntorch.testing.assert_close(om, o2)\ntorch.testing.assert_close(am[:, :2], a2)\n# One available key: every query reads the same V; score-path gradients vanish.\na1, o1 = read(q, k[:1], v[:1])\ntorch.testing.assert_close(o1, v[:1].expand(2, -1))\ngq, gk, gv = torch.autograd.grad(o1.sum(), (q, k, v))\nassert torch.count_nonzero(gq) == torch.count_nonzero(gk) == 0\ntorch.testing.assert_close(gv[0], torch.tensor([2., 2.], dtype=dtype))\nprint(\"S=3 weights/output:\", a3.tolist(), o3.tolist())\nprint(\"S=2 weights/output:\", a2.tolist(), o2.tolist())\nprint(\"single-key Q/K gradient maxima:\", gq.abs().max().item(), gk.abs().max().item())\n",
-      "codeKind": "runnable",
-      "codeExplanation": "固定两个 Query，依次改变可用上下文长度为 3、2、1；输出始终有两行。前两个结果可按整数指数质量手算，最后用 Autograd 检验单 Key 时 Q/K 路径梯度为零而 Value 梯度不为零。多头、批量及一般梯度对照保留在代码页的 `manual-mha`，此处只隔离查询与条件的关系。",
-      "figures": [
-        {
-          "src": "/assets/figures/transformer-cross-attention-v2.svg",
-          "title": "不同 Query 如何读取同一组条件",
-          "alt": "两个 Query 读取三个二维 Key/Value，得到不同的两行输出；上下文缩短为两项后重新归一化，输出长度仍由 Query 决定。",
-          "caption": "两条 Query 分别读取同一组条件；条件从三项减为两项后，权重重新归一化，输出仍有两行。机制参考 [Attention Is All You Need §3.2.3](https://arxiv.org/abs/1706.03762)。",
-          "afterParagraph": 4,
-          "width": 980,
-          "height": 700
-        }
-      ]
-    },
-    {
-      "id": "encoder-decoder-families",
-      "title": "Encoder、Decoder：BERT、GPT-2 与 T5",
-      "body": [
-        "Encoder 与 Decoder 首先描述计算结构，自回归则描述条件概率的分解方式。典型 Encoder 在整段已知输入上做双向注意力；它能编码图像 patch 或已知观测，却不能因为名为 Encoder 就合法读取部署时不可得的未来帧。典型 Decoder-only 语言模型用因果 Self-Attention 建立 \\(p_\\theta(y)=\\prod_i p_\\theta(y_i\\mid y_{<i})\\)，训练时对齐真实前缀，生成时逐步追加模型输出。",
-        "Encoder–Decoder 模型把源序列 x 编成表示 \\(C=\\operatorname{Enc}(x)\\)。目标端先对 y 的已知前缀做因果 Self-Attention，再通过 Cross-Attention 读取 C：Q 来自目标隐状态，K/V 来自完整的、已经可用的源表示。它实现 \\(p_\\theta(y\\mid x)=\\prod_i p_\\theta(y_i\\mid y_{<i},x)\\)。目标端的因果性并不要求源序列也做因果注意力；关键是生成每个 \\(y_i\\) 时整个 x 是否已可用。 下式 \\(T_y\\) 是目标序列长度，C 是源编码器输出。",
-        "原论文图需要与本章案例分开阅读。2017 年 Transformer 使用两组各六层的堆叠：Encoder 每层为双向 Self-Attention 与逐位置 FFN；Decoder 每层依次为 masked Self-Attention、读取 Encoder 输出的 Cross-Attention、FFN。每个子层是 \\(\\operatorname{LN}(x+\\operatorname{Sublayer}(x))\\)，即 Post-LN；输入使用 Embedding 与位置编码相加。图中残差跨越子层后进入 Add & Norm，而本章案例的 Norm 位于分支入口，且没有 Encoder 和交叉子层。两张图共享 Attention 的核心计算，却不表示同一种架构或可直接交换权重。",
-        "这些结构在经典预训练工作中对应不同的学习问题。[BERT](https://aclanthology.org/N19-1423/) 从受扰动输入恢复被选中的 token，原版还联合下一句预测；它在可见上下文中建立双向表示。[GPT-2](https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf) 用左侧前缀预测下一个 token，因而直接定义可连续采样的序列概率。[T5](https://www.jmlr.org/papers/v21/20-074.html) 则将任务统一为文本到文本：预训练时把连续缺失片段替换为不同的 sentinel 标记，由目标端按顺序生成缺失片段。它们的差异同时存在于输入构造、可见集合和监督位置，不能只用“都优化交叉熵”概括。",
-        "有 Cross-Attention 或被命名为 decoder 的模块，不一定执行自回归采样。ACT 使用一组动作位置查询并行读出动作块；去噪 Transformer 可以让同一生成时间的噪声动作彼此双向读取，然后一起预测噪声或速度。二者没有把未来干净动作当作输入答案，因此不能仅凭双向 Mask 判定泄漏。是否泄漏应由随机变量、目标和训练时实际可见信息共同判断。",
-        "缓存条件随上述结构变化。因果自回归追加 token 时，历史位置的每层表示不依赖新位置，因而可重用其 K/V；固定 Encoder 输出的 Cross-Attention K/V 也可缓存。双向重编码、修改历史 token、改变前缀的时间调制或不断更新整块噪声动作时，对应表示通常需要重算。具体的等价性与位置偏移见后面的缓存小节，以及[KV Cache 专章](#/learn/kv-cache-inference)。",
-        "ViT 将二维 patch 网格展平为序列后，token 顺序本身并不使无位置编码的 Self-Attention 理解二维邻接；位置、视角和来源编码必须提供相应身份。图像、语言与状态可以在共享序列中交互，也可以保留独立编码器并通过 Cross-Attention 融合。详细的 patch 数量、位置身份与池化信息损失见 [视觉与多模态表示](#/learn/multimodal)，条件路由见 [条件融合](#/learn/conditioning-fusion)。"
-      ],
-      "formula": "p_\\theta(y\\mid x)=\\prod_{i=1}^{T_y}p_\\theta(y_i\\mid y_{<i},C),\\qquad C=\\operatorname{Enc}(x)",
-      "comparison": {
-        "title": "从代表性工作辨认结构与用途",
-        "columns": [
-          "代表工作",
-          "结构与预训练特点",
-          "主要表示或使用方式"
-        ],
-        "rows": [
-          [
-            "BERT（2018/2019）",
-            "双向 Encoder；Masked Language Modeling，原版另有 NSP。预测被选中位置的原词，不建立标准从左到右生成过程。",
-            "提供每个位置的上下文表示，接分类、序列标注或抽取式问答头；能读取任务已提供的左右上下文。"
-          ],
-          [
-            "GPT-2（2019）",
-            "因果 Decoder-only；下一 token 预测。采用 Pre-LN；它使用的学习式绝对位置并非本章示例的 RoPE。",
-            "按前缀续写，逐 token 生成；固定历史时可以复用 KV Cache。生成机制与预测下一个 token 的目标一致。"
-          ],
-          [
-            "T5（2020）",
-            "Encoder–Decoder；源侧双向读取扰动文本，目标侧因果生成缺失片段并通过 Cross-Attention 读取源。",
-            "将翻译、摘要、分类等输出表达为文本；源编码可复用，输出长度不必等于输入长度。"
-          ],
-          [
-            "ACT 的并行动作查询",
-            "动作查询同时读取观测与潜变量；虽然包含 Transformer decoder，却没有逐动作的因果概率分解。",
-            "并行读出动作块；与上述语言预训练目标的区别见[生成式动作策略](#/learn/generative-policy?tab=theory&section=act-conditional-latent-model)。"
-          ]
-        ]
-      },
-      "takeaway": "自回归由条件分解和输入约束定义；Decoder 这个名称不能代替对训练目标的检查。",
-      "lead": "Encoder 将已知输入编码成表示，Decoder 根据可用上下文产生目标输出；自回归则规定输出按前缀逐项分解。三者分属结构与概率组织两个层次。下面据此比较 BERT、GPT-2、T5 与本章小模型。",
-      "figures": [
-        {
-          "src": "/assets/figures/transformer-vaswani-figure1.png",
-          "title": "Transformer 原论文 Figure 1：Encoder–Decoder",
-          "alt": "Attention Is All You Need 原论文结构图：左侧 Encoder，右侧带因果自注意力和交叉注意力的 Decoder，每个子层后执行 Add & Norm。",
-          "caption": "从底部向上读：左侧把源序列编码，右侧接收移位后的目标序列，先作因果自注意力，再通过中间的交叉注意力读取左侧表示。Add & Norm 是先残差相加、再 LayerNorm，即原论文的 Post-LN；它与本章 Pre-LN/RoPE 的 decoder-only 主案例不同。原图：[Vaswani et al., Figure 1](https://arxiv.org/html/1706.03762v7#S3.F1)；[放大查看](/assets/figures/transformer-vaswani-figure1.png) · [出处与复用说明](/assets/figures/attention-figure1-LICENSE.txt)。",
-          "afterParagraph": 3,
-          "width": 1520,
-          "height": 2239
-        }
-      ]
-    },
-    {
       "id": "teacher-forcing-and-loss",
       "title": "让每个输出对应一个尚未读取的标签",
       "body": [
         "回到开篇第一条序列 [0,1,2,3,4]：输入 [0,1,2,3]，标签 [1,2,3,4]。位置 2 的 Logit 用输入前缀 [0,1,2] 预测 3，位置 3 再预测 4。因果 Mask 允许四个位置并行计算，又使每项预测遵守自己的前缀边界。Teacher Forcing 指训练输入使用真实前缀；生成时则要把模型此前输出的符号接回输入。",
         "标签需要恰好移位一次。有的模型 forward 接受原始 labels 并内部移位；手写训练循环则可能在外部切片。先用带编号的短序列写出每个 logits 位置应该对应哪个 label，再确认是谁执行切片。直接给 logits 同位置的输入 token 当目标，模型可能学到复制；在模型内外各移一次，则会学到跨两步预测，训练仍可能下降。",
         "指令微调常只对回答或动作 token 计 Loss，但 Prompt token 仍是条件上下文。把 Prompt 的 label 设为忽略，不等于把它从注意力中移除。先得到逐 token CE，再用有效位选择并按明确分母归约；若没有任何有效监督，应拒绝该 Batch 或显式跳过，而不是除以零。动作去噪模型的目标可能是噪声、速度或动作回归，不应机械套用词表 CE 和语言式移位。",
-        "两条主案例序列共有八个监督位置。readout 的 [2,4,7] Logit 展平为 [8,7]，标签展平为 [8]，CE 对八个位置平均；其 Logit 梯度为 \\((p_{b,i,k}-\\mathbf1[k=y_{b,i}])/8\\)，再通过读出头、最终 Norm、两层 Block 回到 Embedding。完整代码调用 loss.backward()，检查全部参数梯度有限，再裁剪并更新 AdamW。两条循环序列的 Loss 下降只检验训练闭环；下面先回看这条反向路径，再用缓存测试回答另一个问题：能否在保持同一输出的前提下省去历史重算？"
+        "两条主案例序列共有八个监督位置。readout 的 [2,4,7] Logit 展平为 [8,7]，标签展平为 [8]，CE 对八个位置平均；其 Logit 梯度为 \\((p_{b,i,k}-\\mathbf1[k=y_{b,i}])/8\\)，再通过读出头、最终 Norm、两层 Block 回到 Embedding。完整代码调用 loss.backward()，检查全部参数梯度有限，再裁剪并更新 AdamW。两条循环序列的 Loss 下降只检验训练闭环。",
+        "再做一次交换实验。把“红在蓝左边”里的红和蓝调换后，词的集合没变。哪个输入告诉注意力，它们出现的顺序变了？"
       ],
       "formula": "\\mathcal L=-\\frac{1}{\\sum_{b,i}m_{bi}}\\sum_{b,i}m_{bi}\\log p_\\theta(y_{bi}\\mid x_{b,\\le i}),\\qquad y_i=x_{i+1}",
       "code": "inputs, labels = sequence[:, :-1], sequence[:, 1:]\nlogits, _, _ = model(inputs)\nloss = F.cross_entropy(logits.reshape(-1, vocab), labels.reshape(-1))\nloss.backward()",
@@ -512,94 +262,6 @@
       "lead": "Teacher Forcing 是训练时以真实历史作为下一项预测条件的方法。标签移位把每个输出对应到尚未读取的目标，Loss Mask 再决定哪些预测受监督。下面回到同一条五符号序列，完整连接输出头与反向传播。",
       "codeKind": "fragment",
       "codeExplanation": "依赖完整案例中的 `sequence`、TinyLM 实例 `model`、词表大小 `vocab=7` 与 F。可运行的循环见[两层模型实现](#/learn/transformer?tab=code&anchor=demo-tiny-causal-lm)；模型返回 logits、逐层 cache 与可选 trace，因此这里先解包再计算 CE。"
-    },
-    {
-      "id": "attention-backward",
-      "title": "训练后的回看：缩放假设与 Q/K/V 反向传播",
-      "lead": "前面已经把输入、Block、读出头和损失连成完整模型，现在再问训练信号怎样穿过一次注意力。这里分别推导缩放所依赖的假设，以及分数与 Value 的梯度路径。初次阅读可以先完成下一节的缓存对照，再回来逐项核对这些导数。",
-      "body": [
-        "缩放因子可以从二阶矩推导，但必须写明假设。令 \\(q,k\\in\\mathbb{R}^{d_h}\\) 是相互独立、零均值的随机向量，协方差分别为 \\(\\Sigma_q,\\Sigma_k\\)。此时 \\(\\mathbb{E}[q^\\top k]=0\\)，方差等于二阶矩。展开 \\((q^\\top k)^2\\) 后，独立性使 \\(\\mathbb{E}[q_iq_jk_ik_j]=\\mathbb{E}[q_iq_j]\\mathbb{E}[k_ik_j]\\)，于是 \\(\\operatorname{Var}(q^\\top k)=\\sum_{i,j}(\\Sigma_q)_{ij}(\\Sigma_k)_{ij}=\\operatorname{tr}(\\Sigma_q\\Sigma_k)\\)。当两者协方差均为 \\(I\\) 时，方差为 \\(d_h\\)；除以 \\(\\sqrt{d_h}\\) 后为 1。各维方差分别为 \\(\\sigma_q^2,\\sigma_k^2\\) 且无相关时，缩放后的方差则为 \\(\\sigma_q^2\\sigma_k^2\\)，不必等于 1。",
-        "真实 Self-Attention 的 \\(q,k\\) 可能由同一输入投影而来，因而未必相互独立；训练也会改变其均值、协方差与范数。上述结论解释标准初始化附近的典型 Logit 尺度，不能当作任意 Q/K 的恒等式。缩放使用每头 Q/K 宽度 \\(d_h\\)，而非总模型宽度或序列长度。分数差过大时，Softmax 可能接近 one-hot；分数尺度很小又会接近均匀分布。缩放控制这项变化，不保证模型一定学到合适的选择性。",
-        "将[注意力一章推得的 Softmax 导数](#/learn/attention?section=2)写成矩阵前，先记一行缩放分数为 \\((s_1,\\ldots,s_S)\\)、归一化分母为 \\(Z=\\sum_j e^{s_j}\\)，\\(\\delta_{ij}\\) 表示 i=j 时为 1、否则为 0。其 Jacobian 为：\\(J=\\operatorname{diag}(a)-aa^\\top\\)，其中 \\(a\\) 是一个 Query 对所有 Key 的概率列向量。由 \\(J\\mathbf1=0\\)，可知共同平移分数不会改变概率；由 \\(\\operatorname{tr}(J)=1-\\sum_i a_i^2\\)，可见该局部敏感度在 one-hot 极限趋于零。把它接入完整多头计算图时，需要继续区分分数路径与 Value 路径，不能把此极限当成整层所有梯度消失的证明。",
-        "读出 \\(o=\\sum_j a_jv_j\\) 满足 \\(\\partial o/\\partial s_j=a_j(v_j-o)\\)。当所有 Value 相同，分数怎样变化都不改变 \\(o\\)，因此 Q/K 梯度为零；Value 仍能收到梯度。这一局部关系将在下面变成批量矩阵公式，逐项对应代码中的 Q、K、V 反向传播。",
-        "矩阵形式更适合核对代码。设上游输出梯度为 \\(G=\\partial\\mathcal{L}/\\partial O\\)，并将任意中间量 \\(U\\) 的损失梯度简记为 \\(dU=\\partial\\mathcal{L}/\\partial U\\)。先有 \\(dV=A^\\top G\\) 与 \\(dA=GV^\\top\\)；Softmax 回传为 \\(dS=A\\odot[dA-\\operatorname{rowsum}(A\\odot dA)]\\)，其中按行求和后保留一列并广播。最后 \\(dQ=dSK/\\sqrt{d_h}\\)、\\(dK=dS^\\top Q/\\sqrt{d_h}\\)。这些式子暂不含 Dropout。固定禁止连接的分数在图中是常量，对应 \\(dS\\) 应为零；全遮蔽行则要按实现约定单独处理。"
-      ],
-      "formula": "\\begin{aligned}\\operatorname{Var}(q^\\top k)&=\\sum_{i,j}\\mathbb E[q_iq_j]\\mathbb E[k_ik_j]=\\operatorname{tr}(\\Sigma_q\\Sigma_k)\\\\ \\frac{\\partial a_i}{\\partial s_j}&=\\frac{\\delta_{ij}e^{s_i}}{Z}-\\frac{e^{s_i}e^{s_j}}{Z^2}=a_i(\\delta_{ij}-a_j)\\\\ A&=\\operatorname{softmax}_{\\rm row}(QK^\\top/\\sqrt{d_h}),\\quad O=AV\\\\ dV&=A^\\top G,\\quad dA=GV^\\top\\\\ dS&=A\\odot\\bigl(dA-\\operatorname{rowsum}(A\\odot dA)\\bigr)\\\\ dQ&=dSK/\\sqrt{d_h},\\quad dK=dS^\\top Q/\\sqrt{d_h}\\end{aligned}",
-      "code": "import math\nimport torch\n\ntorch.manual_seed(3)\ndtype = torch.float64\nq = torch.randn(2, 3, dtype=dtype, requires_grad=True)\nk = torch.randn(4, 3, dtype=dtype, requires_grad=True)\nv = torch.randn(4, 2, dtype=dtype, requires_grad=True)\ng = torch.randn(2, 2, dtype=dtype)  # 任意上游梯度\nscale = math.sqrt(q.shape[-1])\na = (q @ k.T / scale).softmax(-1)\nout = a @ v\nactual = torch.autograd.grad((out * g).sum(), (q, k, v))\nwith torch.no_grad():\n    da = g @ v.T\n    ds = a * (da - (a * da).sum(-1, keepdim=True))\n    manual = (ds @ k / scale, ds.T @ q / scale, a.T @ g)\nfor got, expected in zip(actual, manual):\n    torch.testing.assert_close(got, expected)\nprint(\"Q/K/V 梯度最大误差:\", [(x-y).abs().max().item() for x, y in zip(actual, manual)])\n",
-      "codeKind": "runnable",
-      "codeExplanation": "Query 长度 2、Key 长度 4、Q/K 宽度 3、Value 宽度 2 刻意不同，避免方形张量掩盖转置错误。随机 g 对应一个明确标量目标；逐项比较三条反向路径，不能只检查总梯度范数。"
-    },
-    {
-      "id": "kv-cache",
-      "title": "KV Cache 与历史状态",
-      "body": [
-        "在标准因果 Transformer 的确定性推理中，新增 token 不会改变过去位置的隐藏状态，因此可以为每层保存过去的 K 和 V。新一轮只计算新增 token 的 Q/K/V，再把新 K/V 接到历史缓存。只需要当前 Query 的输出时，历史 Query 无需重算。缓存按层保存，因为每层的 K/V 来自不同的隐藏状态和投影。",
-        "若已有 P 个历史 token，本次新增 L 个，则 Key 总长为 \\(S=P+L\\)。第 i 个新 Query 的全局位置是 \\(P+i\\)，合法条件为 \\(j\\le P+i\\)。直接对 `[L,S]` 做从左上角起的 tril，会把偏移忘掉；例如 \\(P=3,\\ L=1\\) 时，新 Query 应能看到四个 Key，而从零开始的下三角只允许第一个。第三项练习通过非方形片段、分块生成和完整前向的数值及梯度对照检出这种错误。",
-        "缓存复用需要保持权重、输入内容、位置规则和有关条件不变。双向序列追加位置后，旧位置可能读到新内容，因此一般不能沿用标准因果缓存逻辑。扩散或 Flow Matching 的动作 token 随去噪时间更新，其 K/V 也会变化；固定的视觉语言前缀只有在各层都不依赖动态动作或时间条件时才可复用。缓存是依赖分析的结果，不是根据“前缀”这个名字自动成立。",
-        "训练过程中缓存还涉及计算图寿命、梯度回传和显存，不能把推理时 `detach` 的缓存直接移到需要跨片段反传的训练中。缓存练习保留计算图，以比较分块与整段的梯度；实际生成一般处于 `no_grad` 或 `inference_mode`。它接收已完成投影及位置处理的 Q/K/V，位置编码本身仍由调用方按全局位置正确计算。",
-        "完整案例第一次用 `[2,4]` ID 同时计算四个位置，随后把同一输入切成 (1,1,1,1)、(2,2) 和 (1,3) 三种分块。每层缓存各为一对 `[2,2,P,4]` 的 K/V：K 已做 RoPE，V 未旋转；新片段 Q 长度是本次片段长度，K 长度包含历史。模型在 eval 下比较所有 `[2,4,7]` Logit，并用同一标量探针比较全部 28 组参数梯度。梯度对照故意保留缓存的计算图，只检验数学等价，不作为推荐的训练缓存策略。",
-        "训练后再从两个输入 Token 开始：取最后位置的 `argmax` 作为新 ID，把它反馈给带缓存的模型，并与整个已生成前缀重新计算的最后一个 Logit 比较。这一步区别于把真实标签逐段喂入模型：后续输入由模型自身决定。例子采用贪心解码、等长 Batch 和固定条件，不实现 EOS、采样温度、变长缓存或分页存储；那些工程选择不改变本节要验证的历史不变性。"
-      ],
-      "formula": "K_{\\mathrm{all}}=[K_{\\mathrm{past}};K_{\\mathrm{new}}],\\qquad \\mathrm{allowed}_{ij}=\\mathbb{1}[j\\le P+i]",
-      "takeaway": "非方形 Mask 要带历史偏移；缓存有效性取决于隐藏状态是否真的不变。",
-      "example": {
-        "title": "三个历史 token 后追加两个新 token",
-        "steps": [
-          "历史长度 \\(P=3\\)，新 Query 的绝对位置是 3、4，所有 Key 的位置是 0、1、2、3、4。第一个新 Query 允许读取 0 到 3，第二个允许读取 0 到 4。",
-          "因此两行可见性分别为`[True,True,True,True,False]`和`[True,True,True,True,True]`。它对应 `key_position <= P + query_local_position`。",
-          "直接对 \\(2\\times5\\) 矩阵取无偏移 `tril` 会得到仅第一个 Key、仅前两个 Key 可见，错误屏蔽了已经存在的历史。若新 Token 已旋转 RoPE，其位置也必须从 \\(P\\) 开始。"
-        ],
-        "conclusion": "非方形因果Mask与位置编码都要使用绝对位置。可将整段前向结果与多种分块大小的缓存结果逐项比较。",
-        "afterParagraph": 1
-      },
-      "lead": "KV Cache 是保存各层历史 Key 和 Value、在后续调用中复用的增量计算机制。只有历史表示保持不变时，这份中间结果才仍有效。主案例的因果结构提供这一条件，下面将它连接到位置偏移和等价性。"
-    },
-    {
-      "id": "cost-and-inference",
-      "title": "分块 Softmax、显存与计算量",
-      "body": [
-        "标准密集自注意力的 \\(QK^\\top\\) 和 AV 计算随 \\(T^2D\\) 增长，显式注意力矩阵有 \\(BHT^2\\) 个元素；线性投影约随 \\(TD^2\\) 增长，FFN 还与 \\(D_{\\mathrm{ff}}\\) 有关。增加图像分辨率、相机数量或历史帧会增加 token 数，因此可能显著放大注意力成本。仅看参数量无法预测激活显存。保持宽度不变而把序列长度翻倍，注意力分数元素数约变为四倍。",
-        "FlashAttention 类方法减少显式注意力矩阵的存储和 GPU 层级之间的数据搬运，核心计算仍是密集注意力。它能够分块计算，依赖 Softmax 统计量的可合并性：每个块记录最大值 \\(m\\)、指数和 \\(\\ell=\\sum_j\\exp(s_j-m)\\)，以及未归一化读出 \\(r=\\sum_j\\exp(s_j-m)v_j\\)。两个块合并时先取共同最大值，再按 \\(\\exp(m_{\\mathrm{block}}-m)\\) 重标定各自的 \\(\\ell\\) 和 \\(r\\)，最后输出 \\(r/\\ell\\)。",
-        "不能把两个块各自算出的注意力输出直接平均：不同块的总指数质量通常不同。正确合并相当于恢复同一个全局分母，并非把 Softmax 改成局部归一化。该恒等式在实数代数中精确；浮点重排仍可能产生舍入差异。下面只是验证分块归约原理，实际高性能内核还需安排线程、片上存储与反向重计算，Python 循环本身不代表 FlashAttention 的速度。",
-        "减少中间存储不等于把完整密集注意力的乘加复杂度降成线性。KV Cache 则避免重复生成过去位置的 K/V，每一步新 Query 对已有 Key 的读出随历史长度增长，完整生成的总工作量仍会累积。若共有 \\(N_{\\mathrm{layer}}\\) 层、每层 \\(H_{\\mathrm{KV}}\\) 个 KV 头，且 Key 与 Value 的头宽均为 \\(d_h\\)，长度为 \\(S\\) 的缓存有 \\(2N_{\\mathrm{layer}}BH_{\\mathrm{KV}}S d_h\\) 个元素，再乘每元素字节数才得到容量；GQA 应代入 KV 头数而非 Query 头数。不同层的头数或 Key/Value 维度不同，则应逐层按实际形状求和。",
-        "训练态与推理态也要纳入比较条件。`nn.Dropout` 会响应 `model.eval()`，但 `functional.scaled_dot_product_attention` 的 `dropout_p` 参数需要调用方在推理时明确设为零。做数值对照时固定权重、输入、dtype、Mask 和 Dropout；浮点内核可有容差范围内的差异，不必要求逐位相等。推理 `no_grad` 只关闭自动微分，不会自动切换所有模块的训练状态。",
-        "完整案例还给出了可核查的缓存量：两层、两条样本、两头、四个历史位置、头宽四，共 \\(2\\times2\\times2\\times2\\times4\\times4=256\\) 个 K/V 元素，float64 仅这些张量占 2048 字节。它不包含 Python 容器、参数和临时激活，也不代表生产推理峰值显存。第二份演示同时检查未来扰动、Batch 隔离、三种缓存分块、全部参数梯度、训练循环与自回归反馈；每项断言针对一个具体计算约定，不把训练集 Loss 下降解释成真实任务能力。"
-      ],
-      "formula": "\\begin{aligned}m&=\\max(m_a,m_b)\\\\\\ell&=e^{m_a-m}\\ell_a+e^{m_b-m}\\ell_b\\\\r&=e^{m_a-m}r_a+e^{m_b-m}r_b,\\qquad o=r/\\ell\\end{aligned}",
-      "code": "import torch\n\nscores = torch.tensor([1000., 1001., 999., 1002.], dtype=torch.float64)\nvalues = torch.tensor([[1., 0.], [0., 2.], [3., 1.], [-1., 4.]], dtype=scores.dtype)\n\ndef stats(s, v):\n    m = s.max()\n    e = (s - m).exp()\n    return m, e.sum(), e @ v\n\nma, la, ra = stats(scores[:2], values[:2])\nmb, lb, rb = stats(scores[2:], values[2:])\nm = torch.maximum(ma, mb)\nwa, wb = (ma - m).exp(), (mb - m).exp()\nmerged = (wa * ra + wb * rb) / (wa * la + wb * lb)\nfull = scores.softmax(-1) @ values\nwrong = (ra / la + rb / lb) / 2\ntorch.testing.assert_close(merged, full)\nassert not torch.allclose(wrong, full)\nprint(\"全局 / 正确分块:\", full.tolist(), merged.tolist())\nprint(\"直接平均局部输出的误差:\", (wrong - full).abs().max().item())\n",
-      "takeaway": "输出、梯度和信息流都要验证；训练速度与内存优化不能代替数学等价性检查。",
-      "codeExplanation": "分数约为 1000，直接 `exp(scores)` 会溢出；各块减自己的最大值保持数值稳定，合并时再恢复共同尺度。`ra/la` 是块内归一化的输出，缺少该块的全局概率质量，因而直接平均会改变答案。示例不含 Mask；被完全遮蔽的块需要单独跳过或定义零质量，不能对 \\(-\\infty-(-\\infty)\\) 直接求指数。",
-      "lead": "计算量计数需要执行的运算，激活显存计数运行中保存的中间量，缓存则保存供后续复用的状态。它们随序列和宽度的增长方式不同。先按数据流分清对象，再解释分块 Softmax 为什么能减少存储。",
-      "codeKind": "runnable"
-    },
-    {
-      "id": "reading-vla-code",
-      "title": "VLA 的表示与条件路径",
-      "body": [
-        "先沿数据流找到输入组织：图像经过何种骨干，语言如何分词，状态怎样投影，动作是离散 token、连续查询还是噪声序列。随后标注 token 排列和每个区域长度，再找构建位置编码与 Attention Mask 的位置。这样能够把配置中的网络宽度、头数、动作长度和前向中的张量对应起来。",
-        "读现代 VLA 时，先用架构图辨认单流、双流和 VLM + Action Expert 三种组织方式：单流把多模态 Token 放进同一主干；双流保留独立表示路径，在指定位置交换信息；VLM + Action Expert 则复用预训练视觉语言表示，由动作专家处理连续动作。它们不是能力等级，具体模型也不一定严格落在单一类别。需要核对的是参数是否共享、Token 是否拼接、条件通过 Self-Attention / Cross-Attention / 调制层中的哪条路径进入动作计算，以及动作区的 Mask 是否符合生成目标。",
-        "以 π0 类架构为例，可以把视觉语言观测理解为条件前缀，把带噪动作块理解为需要预测速度的动作后缀；但这只是理解数据流的抽象视角，具体模块边界、注意力实现和参数共享必须按所读版本的论文与源码确认。动作块若在同一生成时间下整体预测速度，块内双向交互可能是合理的；不能因为模块叫 Decoder 就自动套用语言模型的因果 Mask。",
-        "再逐层追踪参数更新路径：哪些模块冻结，哪些适配器或动作头训练，Loss 从哪些输出计算，梯度经过哪些条件分支。冻结参数不等于切断计算图；`no_grad()` 与 `detach()` 也不是同一回事。若用零初始化门控残差加入新条件，例如 \\(h'=h+\\tanh(\\alpha)f_\\phi(c)\\)，初始前向可保持原模型不变，但精确零门控时适配器权重首步梯度也为零，门控参数先获得梯度。这是读 LoRA、Adapter 和参考轨迹注入代码时值得检查的训练细节。",
-        "最后检查训练与部署的一致性：图像处理、tokenizer 特殊符号、归一化统计、时间编号、推理步数、有效位和动作还原必须配套。注意力热图可帮助发现错误连接，却不能单凭高权重断言某个区域就是决策原因：V 的内容、输出投影和后续层都会改变最终影响。需要用受控输入扰动、消融和闭环评估支持模型行为的解释。",
-        "把以上接口放进动作策略后，应继续区分潜变量解码、离散 token 自回归、Diffusion 和 Flow 的生成目标。它们可以共享视觉语言条件编码，却不能互换输出头、时间约定或采样器。[生成式动作策略](#/learn/generative-policy) 将这些接口与 ACT、闭环重规划及后训练目标连接起来。"
-      ],
-      "bullets": [
-        "输入约定 → 投影形状 → 位置与可见性 → Block → 输出头与损失 → 缓存和执行。",
-        "先在小张量上建立可重复的对照，再替换优化内核或接入大模型。"
-      ],
-      "takeaway": "从任务条件到代码证据逐层核对，比只记住 Attention 公式更接近独立修改模型的能力。",
-      "lead": "VLA 是将视觉与语言条件用于动作预测的模型家族，Transformer 可以承担其观测编码或动作计算。位置、Mask、条件流与损失决定具体接口。下面用本章已定义的机制阅读这些连接，不预设所有 VLA 都有同一架构。",
-      "figures": [
-        {
-          "src": "/assets/figures/vla-action-expert-flow.svg",
-          "title": "VLA 条件动作生成的数据流",
-          "alt": "视觉语言观测形成条件前缀，带噪动作形成动作后缀，Action Expert Transformer 预测速度，再由 ODE 求解器生成动作块。",
-          "caption": "概念级数据流示意，不代表所有 VLA 使用相同的模块边界、参数共享或注意力 Mask。阅读具体模型时应以对应版本源码为准。",
-          "afterParagraph": 1,
-          "width": 1000,
-          "height": 580
-        }
-      ]
     }
   ],
   "implementations": [
@@ -824,6 +486,16 @@
     }
   ],
   "questions": [
+    {
+      "question": "位置 2 负责预测 3。把输入最后的 3 换成 6，位置 2 的七个分数能否改变？",
+      "answer": [
+        "在确定性因果网络里不能。每层都只能读当前位置及以前的表示，逐位置前馈也无法越过掩码。"
+      ],
+      "codeFocus": "固定参数，关闭 Dropout，比较两次的 logits[:,2,:]。",
+      "acceptance": [
+        "区分训练标签和前向输入。"
+      ]
+    },
     {
       "question": "为什么把 \\(D\\) 维分成 \\(H\\) 个头后，还要再乘一次输出投影？",
       "answer": [
@@ -1056,5 +728,359 @@
       "url": "https://arxiv.org/abs/2212.09748"
     }
   ],
-  "mainImplementation": "tiny-causal-lm"
+  "mainImplementation": "tiny-causal-lm",
+  "advancedSections": [
+    {
+      "id": "qkv-projections",
+      "title": "Q/K/V 投影与学习到的匹配函数",
+      "body": [
+        "自注意力中的 Q、K、V 通常都由同一层输入产生，却使用不同的可学习投影。Q 决定当前位置如何发起读取，K 决定每个候选位置如何参与匹配，V 携带被汇总的内容。这些是计算角色，不应预设某一头对应“物体”或“语言”。模型能否学到有用的分工取决于数据、目标和参数。",
+        "对单条序列，令输入为 \\(X\\in\\mathbb R^{T\\times D}\\)，并取 \\(W_Q,W_K\\in\\mathbb R^{d_h\\times D}\\)、\\(W_V\\in\\mathbb R^{d_v\\times D}\\)。点积 \\(q_i^\\top k_j=\\sum_{r=1}^{d_h}q_{ir}k_{jr}\\) 汇总各匹配通道的共同响应；学习投影决定哪些响应有用。独立的 Value 投影允许模型用用于匹配的属性选择位置，同时读取别的内容。Q/K/V 也可以共享部分参数，但这会约束函数族，并不是同一结构的无条件简化。",
+        "忽略偏置与位置编码，单头分数可写成 \\(S=XW_Q^\\top W_KX^\\top/\\sqrt{d_h}\\)。Q/K 学习的是一个双线性匹配函数，\\(W_Q\\text{ 与 }W_K\\) 不同，因此 S 通常不对称；不能把它默认当作对称距离或正定核。\\(\\exp(S_{ij})\\) 经行归一化后类似按输入动态选择邻居的核加权平均，但匹配关系本身会随这一层表示变化。",
+        "对于标准多头注意力，把 `[B,T,D]` 投影成三组 `[B,T,D]`，再先 reshape 为 `[B,T,H,d_h]`，最后 transpose 为 `[B,H,T,d_h]`。不能直接从 `[B,T,D]` reshape 到 `[B,H,T,d_h]`：元素数量虽然相同，原来相邻的通道和位置会被错误解释。打包 QKV 的 Linear(D,3D) 只是同时计算三个线性映射，拆分顺序必须与权重布局一致。",
+        "例如 \\(D=8,\\ H=2\\)，则 \\(d_h=4\\)。第一头和第二头分别处理四维投影特征，各自形成一张注意力矩阵。头维度不是从原图中固定切两块，也不是将 Batch 分成两组。先用小整数连续填充张量，再核对一个 token 的通道拆分，是定位轴错误的有效办法；只断言最终 shape 难以发现这类问题。",
+        "主案例在每个 Block 中先计算 `n1=norm1(x)`，再由 `packed=self.qkv(n1)` 得到 `[2,4,24]`。`chunk(3,-1)` 按 Q、K、V 拆成三个 `[2,4,8]`，随后每个张量先变成 `[2,4,2,4]`，再交换中间两轴，得到 `[2,2,4,4]`。这里第二轴是头、第三轴是位置；两层各有自己的 `qkv` 参数。RoPE 随后只作用于 Q/K 的最后一维通道对，不会改变这些尺寸。"
+      ],
+      "formula": "Q=XW_Q^\\top,\\ K=XW_K^\\top,\\ V=XW_V^\\top,\\qquad [B,T,D]\\rightarrow[B,T,H,d_h]\\rightarrow[B,H,T,d_h]",
+      "code": "q = q_proj(x).reshape(B, T, H, D // H).transpose(1, 2)\nk = k_proj(x).reshape(B, T, H, D // H).transpose(1, 2)\nv = v_proj(x).reshape(B, T, H, D // H).transpose(1, 2)",
+      "takeaway": "投影产生计算角色，reshape 拆分通道，transpose 才交换头轴和位置轴。",
+      "lead": "Q、K、V 投影是把当前表示分别转换成查询、匹配线索和待读取内容的可学习映射。分开这三种角色，使模型可以按一类特征选择位置、再读取另一类内容。下面将这个想法落实到同一个小模型的拆头过程。",
+      "codeKind": "fragment",
+      "codeExplanation": "这是三个独立投影的局部写法，依赖已定义的 torch、x、B/T/H/D 与三个 Linear。完整模型使用等价的打包 `qkv`，可在[完整实现](#/learn/transformer?tab=code&anchor=demo-tiny-causal-lm) 的 `CausalAttention.forward` 中运行。",
+      "figures": [
+        {
+          "src": "/assets/figures/transformer-attention-flow-v2.svg",
+          "title": "Attention 投影、头轴与读出形状",
+          "alt": "QKV 从 [2,4,24] 拆分并转为 [2,2,4,4]，Q/K 旋转后计算 Mask 和 Softmax，再读取 V、合头并投影回 [2,4,8]。",
+          "caption": "Q/K 打分并归一化后读取 V，各头读出再合并、投影回模型宽度。机制参考 [Attention Is All You Need §3.2](https://arxiv.org/abs/1706.03762)。",
+          "afterParagraph": 1,
+          "width": 1020,
+          "height": 810
+        }
+      ]
+    },
+    {
+      "id": "scaled-attention",
+      "title": "一次注意力读取：先匹配，再加权汇总",
+      "body": [
+        "对某一个 Query 向量 \\(q_i\\)，与所有 Key 向量 \\(k_j\\) 做点积，得到它对各位置的匹配分数。除以 \\(\\sqrt{d_h}\\) 后，沿 Key 轴做 Softmax，得到非负、和为一的权重，再加权求和 \\(V\\)。Query 长度 \\(L\\) 与 Key 长度 \\(S\\) 可以不同；结果的长度仍是 \\(L\\)，因为每个 Query 得到一个读出向量。\\(V\\) 的最后一维也可以与 Q/K 不同。",
+        "下面把一个头暂时缩成两个候选位置，先算出权重与读出。这个局部算例不替换开篇的训练任务；它帮助我们在处理 [2,2,4,4] 张量之前，分清哪些轴代表位置、哪些轴代表通道。",
+        "无 Dropout 且该行至少有一个可见 Key 时，每头输出是该头 Value 的凸组合，但这个结论只在 \\(AV\\) 处成立。Value 本身经过投影，后面还有输出投影、残差与非线性，不能据此说整个 Transformer 的输出必定位于原始 token 的凸包内。",
+        "回到同一个两层模型：完整前向中，Q/K/V 都是 `[2,2,4,4]`，`scores=q @ keys.transpose(-2,-1) / 2` 的后两轴才是 Query × Key。`allowed:[2,1,4,4]` 沿头轴广播，先遮蔽再 `softmax(-1)`，每个有效 Query 分别在四个候选 Key 中归一化。`weights @ values` 仍是 `[2,2,4,4]`，但最后一轴的含义已由 Key 位置变为 Value 通道；两个张量尺寸恰好相同，必须靠轴的含义区分。完整代码的 `inspect=True` 会保留这些中间量以核对数据流。",
+        "到这里已经得到每个头的读出，接下来要把各头合回一个 token 表示。关于缩放的协方差假设、Softmax Jacobian 和 Q/K/V 反传，见本章[训练后的回看](#/learn/transformer?section=attention-backward)；这些推导解释训练机制，不妨碍先组装完整前向。"
+      ],
+      "formula": "A=\\operatorname{softmax}_{\\rm Key}(QK^\\top/\\sqrt{d_h}),\\qquad O=AV",
+      "takeaway": "最后一维 Softmax 回答的是“这个 Query 应该从哪些 Key 位置读取”。",
+      "example": {
+        "title": "两个 Key 的注意力可以直接手算",
+        "steps": [
+          "假设缩放后的两个分数为 \\((0,\\ln3)\\)。指数为 \\((1,3)\\)，Softmax 权重为 \\((1/4,3/4)\\)。",
+          "两个 Value 分别是 \\((2,0)\\) 和 \\((0,4)\\)。加权和为 \\(\\tfrac14(2,0)+\\tfrac34(0,4)=(0.5,3)\\)，输出维度来自 Value。",
+          "如果第二个 Key 被屏蔽，Softmax 应在有效位置重新归一化，得到 \\((1,0)\\)，输出变成 \\((2,0)\\)。先算完整 Softmax 再把第二项置零而不重新归一化，只会得到 \\((0.5,0)\\)。"
+        ],
+        "conclusion": "Mask 改变的是有效归一化集合，不能把它简单理解为最终输出乘一个零。",
+        "afterParagraph": 2
+      },
+      "focus": {
+        "kind": "常用",
+        "title": "Attention 权重不是任务因果贡献的直接证明",
+        "explanation": "某个位置得到高权重，只说明在这一层、这一头、当前值投影与归一化下参与了加权汇总。后续残差、输出投影和其他头都会影响最终结果。不能仅凭热力图声称模型依赖了某个真实物体或因果线索。",
+        "check": "除看权重外，再固定其他输入，对相关信息做有控制的替换或遮挡，比较输出变化，并检查扰动是否产生了分布外输入。"
+      },
+      "lead": "缩放点积注意力用 Query 与各 Key 的点积打分，调整尺度并经过 Softmax 后，对 Value 作加权汇总。这定义了一次完整的内容读取。先手算一个最小例子，再把同一操作放回主案例；缩放假设与反向传播留到模型和损失组装完后推导。"
+    },
+    {
+      "id": "heads-and-output",
+      "title": "多头合并与输出投影",
+      "body": [
+        "每一头得到 `[B,H,L,d_v]` 的结果后，先把头轴换回位置后面，再合并为 `[B,L,H×d_v]`，最后经过输出投影 \\(W_O\\)。输出投影能够混合不同头的结果；多头注意力通常不是简单把各头平均。若使用标准设置 \\(d_v=d_h,\\ Hd_h=D\\)，则输出仍是 `[B,L,D]`，可以与输入残差相加。",
+        "transpose 可能产生非连续视图。随后使用 reshape 会在必要时复制；使用 view 通常需要先 contiguous。应当先明确轴排列，再选择是否需要复制，不能以消除报错为目的随意 reshape。第一份演示把整个多头前向拆开，并把 Q、K、V、\\(W_O\\) 对应输入和参数的梯度逐一与 SDPA 路径比较。",
+        "在输入输出宽度均为 D、所有头宽度合计 D 的标准 MHA 中，四个无偏置投影约有 \\(4D^2\\) 个参数；若每个投影有偏置，则再加 \\(4D\\)。序列越长，注意力计算和中间激活越大，但这些投影的参数量不会乘 T。交叉注意力的上下文宽度不同、或 GQA 使用较少 KV 头时，需要重新按真实矩阵尺寸计算，不能继续套用这一参数式。",
+        "多头增加的关键是多个输入相关的读取矩阵，而不只是把一个宽向量拆开。忽略偏置、以行向量表示单条样本中的 Token，令 \\(A_h\\in\\mathbb{R}^{T\\times T}\\) 为第 \\(h\\) 头的注意力矩阵，\\(W_V^{(h)}\\in\\mathbb{R}^{d_v\\times D}\\)，输出投影对应这一头的分块 \\(W_O^{(h)}\\in\\mathbb{R}^{D_{\\mathrm{out}}\\times d_v}\\)，则 \\(Y=\\sum_h A_hXB_h\\)，其中 \\(B_h=(W_V^{(h)})^\\top(W_O^{(h)})^\\top\\)。各头先按不同 \\(A_h\\) 汇集位置，再由 \\(B_h\\) 选择和重组通道。此式对每个给定输入成立，但 \\(A_h\\) 自身仍依赖 \\(X\\)，不能据此把整层当作固定线性映射。",
+        "如果所有头恰好学到相同 A，那么 \\(Y=AX\\bigl(\\sum_h B_h\\bigr)\\)，位置混合可以合并为一套共享权重；不同 \\(A_h\\) 则允许不同通道子空间采用不同的位置混合。这解释了多头设计提供的选择空间，而不是证明训练后每个头必然承担独立语义。某些头可能冗余，头的编号也没有预先指定的物理含义。",
+        "固定总宽度 \\(D\\) 时，增加头数同时减小每头 \\(d_h\\)。未归一化的 \\(QK^\\top\\) 秩至多 \\(d_h\\)，但逐行 Softmax 不是保秩操作：例如 \\(q=k=(0,1,2)^\\top\\)，打分矩阵秩为 1，归一化后却是满秩的 \\(3\\times3\\) 矩阵。头宽限制了打分的双线性因子分解，不等于给最终注意力矩阵施加同一个秩上界。头数增加在读取模式数量、每头匹配维度和实现开销之间作交换；效果不保证单调提升，应结合固定宽度与参数预算判断。",
+        "主案例中的 `per_head:[2,2,4,4]` 先转为 `[2,4,2,4]`，再合并为 `[2,4,8]`；`self.out` 仍输出 `[2,4,8]`，因此才能加回残差输入。代码打印的 `merged` 与 `attention_output` 对应这两步。即使每头最后一维与 Token 数都恰好是 4，也应按明确的 transpose 顺序合头，不能依赖尺寸巧合。"
+      ],
+      "formula": "\\begin{aligned}Y&=\\operatorname{Concat}(Z_1,\\ldots,Z_H)W_O^\\top=\\sum_{h=1}^H A_hXB_h\\\\ B_h&=(W_V^{(h)})^\\top(W_O^{(h)})^\\top\\\\ A_1=\\cdots=A_H=A&\\ \\Longrightarrow\\ Y=AX\\sum_h B_h\\\\ N_{\\rm param}&=4D^2+4D\\quad\\text{(standard MHA with biases)}\\end{aligned}",
+      "code": "merged = per_head.transpose(1, 2).reshape(B, L, H * d_v)\ny = out_proj(merged)",
+      "takeaway": "每头独立读取，输出投影负责重新组合，残差接口要求输出宽度匹配。",
+      "example": {
+        "title": "按数值索引检查拆头和合头",
+        "steps": [
+          "沿用主案例 `[B=2,T=4,D=8]`，使用 \\(H=2\\) 个头、每头 \\(d_h=4\\)。先 reshape 得到 `[2,4,2,4]`，再 transpose(1,2) 得到 `[2,2,4,4]`。",
+          "对样本 0、token 1，第一个头来自投影后通道 0..3，第二个头来自通道 4..7。检查这八个数，才能分辨两个尺寸均为 4 的轴。",
+          "按相反顺序交换轴、合并通道，得到 `[2,4,8]`；输出投影混合各头内容，再进入第一条残差。"
+        ],
+        "conclusion": "拆头是在每个token内部切分通道，不能让时间位置混进head维度。",
+        "afterParagraph": 1
+      },
+      "lead": "多头注意力并行执行多套投影与读取，再拼接各头结果，用输出投影混合回模型宽度。各头可以选择不同位置关系，输出投影则把这些读出接回同一个表示。下面先追踪合头，再分析参数与表达限制。",
+      "codeKind": "fragment",
+      "codeExplanation": "局部片段依赖 `per_head`、B/L/H/d_v 和输出投影。对应[完整实现](#/learn/transformer?tab=code&anchor=demo-tiny-causal-lm) 中 `CausalAttention.forward` 的最后三步；其中自注意力使用 L=T=4、d_v=4。"
+    },
+    {
+      "id": "position-and-rope",
+      "title": "位置编码与 RoPE",
+      "body": [
+        "在没有位置编码、且所有位置可见性对称时，自注意力对 Token 的共同置换具有等变性：输入一起重排，输出也相应重排。序列任务需要区分位置或相对关系，因此可加入位置向量、正弦编码、相对偏置或 RoPE。因果 Mask 还提供读取顺序，但它不等同于预训练模型采用的位置机制。主案例不额外把绝对位置向量加到 Embedding，而是在每层 Q/K 投影之后使用 RoPE。",
+        "先研究两个通道。对列向量 \\(z=(z_0,z_1)^\\top\\)，位置 \\(m\\) 的角度是 \\(m\\omega\\)，其中 \\(\\omega\\) 为该通道对的固定频率。二维旋转把它变成 \\(R(m\\omega)z=(z_0\\cos m\\omega-z_1\\sin m\\omega,\\ z_0\\sin m\\omega+z_1\\cos m\\omega)^\\top\\)。记旋转结果为 \\(\\widetilde q_m=R(m\\omega)q\\)、\\(\\widetilde k_n=R(n\\omega)k\\)。三角恒等式给出 \\(R(\\alpha)^\\top R(\\beta)=R(\\beta-\\alpha)\\)，于是两个不同位置的点积可以写成 \\((R(m\\omega)q)^\\top R(n\\omega)k=q^\\top R((n-m)\\omega)k\\)。位置以相对差进入匹配，而 Q/K 的内容仍参与点积。",
+        "可手算的例子取 \\(q=k=(1,0)^\\top\\)、\\(\\omega=\\pi/6\\)、\\(m=1,n=3\\)。旋转后分别为 \\((\\sqrt3/2,1/2)\\) 和 \\((0,1)\\)，点积为 \\(1/2=\\cos(2\\pi/6)\\)。将两个位置一起平移 2，角度变为 \\(\\pi/2\\) 与 \\(5\\pi/6\\)，点积仍为 1/2。图上的两组向量直接展示“共同平移不改变这对固定内容的相对匹配”，而不是说实际模型的上下文表示在任意平移后都不变。",
+        "扩展到偶数头宽时，把最后一维切成相邻的二维对。主案例 \\(d_h=4\\) 包含通道 (0,1) 与 (2,3)，使用 \\(\\omega_r=10000^{-2r/d_h}\\)、\\(r=0,1\\)，所以两组频率分别是 1 与 0.01。`apply_rope` 中 `positions:[T]` 与 `inv_freq:[d_h/2]` 外积产生 `[T,d_h/2]` 的角度，再广播到 Batch 和 Head；两对旋转后重组回 `[B,H,T,d_h]`。上面的 \\(\\pi/6\\) 只为使图形与手算清晰，不是代码模型使用的频率。",
+        "正交性给出 \\(\\|R(m\\omega)z\\|_2=\\|z\\|_2\\)，所以这一步保留每个向量的范数，却会改变不同位置向量的夹角和点积。它也不保证每个点积随距离单调减小：上述单位向量在距离 0、2、6、12 时，点积依次为 1、1/2、−1、1。多频率及内容决定最终分数，不能把距离衰减的总体分析解释成所有样本的逐点单调定理。",
+        "缓存时使用的是旋转后的 Key。若已有 \\(P\\) 个 Token，新片段的位置是 \\(P,P+1,\\ldots\\)，不能重置为零，也不能把历史 Key 再旋转一遍。`CausalAttention.forward` 先由 `past_len` 计算 `positions`，仅旋转新 Q/K，随后把新 K 与旧 K 拼接。因果 Mask 也使用同一组全局位置；两者只有一个正确，完整前向与缓存仍不会等价。",
+        "不同实现可以使用相邻通道配对或前后半维配对，也可以只旋转部分通道。布局、频率基数、缩放规则和预训练权重必须配套。图像网格、相机、机器人执行时间与生成时间还可能有独立位置机制；本例的一维整数位置不代表它们都能直接使用相同编号。[RoFormer 原论文](https://arxiv.org/abs/2104.09864)给出二维与多维构造，练习中的手写 RoPE 再以显式旋转矩阵检验前向与梯度。"
+      ],
+      "formula": "\\begin{aligned}R(\\phi)&=\\begin{bmatrix}\\cos\\phi&-\\sin\\phi\\\\\\sin\\phi&\\cos\\phi\\end{bmatrix}\\\\\\widetilde q_m^\\top\\widetilde k_n&=q^\\top R(m\\omega)^\\top R(n\\omega)k=q^\\top R((n-m)\\omega)k\\\\\\omega_r&=10000^{-2r/d_h},\\quad r=0,\\ldots,d_h/2-1\\end{aligned}",
+      "takeaway": "位置机制、索引和配对布局必须一起匹配；shape 相同并不能保证缓存等价。",
+      "lead": "位置编码是向序列计算提供位置或相对关系的机制。RoPE 通过按位置旋转 Q/K 的成对通道，使匹配包含相对位置差；它不同于在输入上加绝对位置向量。下面从无位置时的对称性开始，说明为何需要它及怎样计算。",
+      "code": "import math\nimport torch\n\ndtype = torch.float64\ndef rotate(z, angle):\n    c, s = math.cos(angle), math.sin(angle)\n    return torch.tensor([[c, -s], [s, c]], dtype=z.dtype) @ z\n\nq = k = torch.tensor([1., 0.], dtype=dtype)\nomega, m, n = math.pi / 6, 1, 3\nqm, kn = rotate(q, m * omega), rotate(k, n * omega)\ndot = qm @ kn\nrelative = q @ rotate(k, (n - m) * omega)\nshifted = rotate(q, (m + 2) * omega) @ rotate(k, (n + 2) * omega)\ntorch.testing.assert_close(dot, torch.tensor(0.5, dtype=dtype))\ntorch.testing.assert_close(dot, relative)\ntorch.testing.assert_close(dot, shifted)\ntorch.testing.assert_close(qm.norm(), q.norm())\ntorch.testing.assert_close(kn.norm(), k.norm())\nprint(\"rotated q/k:\", qm.tolist(), kn.tolist())\nprint(\"original / relative / shifted:\", dot.item(), relative.item(), shifted.item())\nprint(\"distance 0,2,6,12:\", [round(math.cos(d * omega), 6) for d in (0, 2, 6, 12)])\n",
+      "codeKind": "runnable",
+      "codeExplanation": "这段确定性二维算例与图中的角度相同，验证范数、相对点积和共同平移。完整模型的 `apply_rope` 把相同计算向量化到 `[2,2,4,4]`，采用标准基数 10000；代码页还验证全序列与多种缓存分块的输出和所有参数梯度。",
+      "figures": [
+        {
+          "src": "/assets/figures/rope-roformer-figure1.svg",
+          "title": "RoFormer 原论文 Figure 1：成对通道旋转",
+          "alt": "RoFormer 原图：上部展示二维 Query/Key 随位置旋转，下部将通道配对并为不同位置施加不同旋转角。",
+          "caption": "先看上部二维情形：位置 m 决定旋转角；再看下部，不同颜色表示不同通道对，每对使用自己的频率，并在每个位置重复同一旋转规则。旋转用于 Q/K 匹配，不是在输入上另加一个位置向量。原图：[Su et al., Figure 1](https://arxiv.org/html/2104.09864v5#S3.F1)；[放大查看](/assets/figures/rope-roformer-figure1.svg)。本节数值算例仍用于手算相对角差。",
+          "afterParagraph": 3,
+          "width": 1083,
+          "height": 605
+        }
+      ]
+    },
+    {
+      "id": "visibility-patterns",
+      "title": "多层可见性与间接泄漏",
+      "body": [
+        "第一层可以依据原始特征匹配，下一层则依据已经汇集的上下文重新形成 Q/K/V。即使两层 Mask 相同，数值注意力矩阵通常也不同；即使一层已经全局可见，额外层仍可对上下文进行非线性重组，而不只是扩大可达范围。下面先用共享恒等投影的两层小例子隔离这一机制：参数完全相同，但输入表示改变，读取权重仍会改变。它不证明加深总能改善任务，只说明重复使用第一层的固定权重一般不是同一个计算。",
+        "因果自注意力允许第 i 个 Query 读取 \\(j\\le i\\) 的 Key。训练时仍可以一次计算所有位置；矩阵的下三角约束保证每个预测只能使用其条件中允许的信息。双向注意力允许当前位置读取前后有效 token，适合编码整段已知观测；它不能直接用于要求严格自回归的下一 token 训练，否则可能读到答案。",
+        "设前缀长度为 \\(P\\)。一种前缀布局是 [观测或文本前缀, 动作区]：前缀内部双向读取，前缀不能读取动作区，动作区可以读取前缀。动作区内部采用因果还是双向可见性，取决于训练目标。若逐 token 预测离散动作，通常需要按相应生成顺序限制；若动作区输入的是同一去噪时刻的整块噪声动作，可以允许块内双向交互。这里描述的是一种可用设计，不是所有 VLA 的统一结构。",
+        "多层堆叠时，间接路径同样重要。若第一层前缀读到了动作真值，第二层动作即使只读前缀，也可能发生标签泄漏。正确性要检查所有层的连接与输入构造。观测历史与未来真值、生成时间 t 与机器人执行时间、语言顺序与动作区顺序也应区分。第三项练习专门用带历史偏移的位置构建非方形因果 Mask，避免缓存时错误地从零重新编号。",
+        "更一般地，将前两层可能读取的关系分别记为布尔矩阵 \\(M^{(0)},M^{(1)}\\)：若存在中间位置 \\(j\\)，使 \\(M^{(1)}_{ij}\\) 与 \\(M^{(0)}_{jk}\\) 都为真，输入位置 \\(k\\) 就可能影响第二层输出位置 \\(i\\)。下三角关系在这种路径组合下仍是下三角，因此每层因果、所有其他算子逐位置，才构成归纳证明。前缀缓存也使用同一逻辑：只要任一上游路径把动态动作或时间调制写入前缀，前缀 K/V 就不再是固定量。注意力分数依赖输入，不能把数值注意力矩阵直接相乘当作完整模型的贡献解释。",
+        "可以把上述归纳写成可检查的布尔递推。以输入表示为第 0 层，令 \\(M^{(\\ell)}_{ij}\\) 表示从第 \\(\\ell\\) 层到第 \\(\\ell+1\\) 层的变换中，输出位置 \\(i\\) 允许读取输入位置 \\(j\\)；加入残差自边后 \\(R^{(\\ell)}=I\\lor M^{(\\ell)}\\)。令 \\(D^{(0)}=I\\)，递推 \\(D^{(\\ell+1)}_{ik}=\\bigvee_j[R^{(\\ell)}_{ij}\\land D^{(\\ell)}_{jk}]\\)，则这里的布尔矩阵 \\(D^{(\\ell)}\\) 描述原输入到该层可能存在的路径，与通道宽度符号区分理解。这个分析假设 FFN、归一化及其他操作均逐 Token，且可见性本身不读取被禁止的输入；跨时间 BatchNorm、全序列池化或依赖未来数据的动态 Mask 都需要额外的边。",
+        "没有路径是结构性的独立性证据：在假设成立时，改变输入 k 不会改变输出 i。有路径只是可能依赖，不保证某个样本的 Jacobian 非零，因为参数退化、饱和或路径抵消都可能使导数为零；一次局部梯度为零也不能证明全局无依赖。后面的第三份实现同时使用布尔可达性、完整 token Jacobian、有限差分和输入扰动，分别检查结构、局部导数及实际输出。",
+        "反例只需两层：第一层允许 token 0 读未来 token 3，第二层的 token 1 虽然只读 0、1，仍会沿 \\(3\\to0\\to1\\) 受到未来影响。对缓存也相同：即使第一层前缀 K/V 来自固定输入，只要前缀在该层读过动态动作，第二层的前缀 K/V 就已经改变。代码检验的是第二层缓存，而不只比较容易保持不变的原始前缀投影。",
+        "主案例的两层 `Block` 都使用相同的下三角可见性，LayerNorm 和 FFN 均逐 Token，因此从输入到两层输出的所有路径都保持时间方向。第三份实现把第一层的 \\(3\\to0\\) 边打开，第二层位置 1 便可沿 \\(3\\to0\\to1\\) 读取未来；代码用这一对照检查跨层的间接依赖。"
+      ],
+      "formula": "\\begin{aligned}R^{(\\ell)}&=I\\lor M^{(\\ell)},\\qquad D^{(0)}=I\\\\ D^{(\\ell+1)}_{ik}&=\\bigvee_j\\left(R^{(\\ell)}_{ij}\\land D^{(\\ell)}_{jk}\\right)\\\\ M_{ij}^{\\rm prefix}&=\\begin{cases}j<P,&i<P\\\\ \\mathrm{true},&i\\ge P\\ \\text{(bidirectional action block)}\\end{cases}\\end{aligned}",
+      "bullets": [
+        "因果语言块：只允许读取当前及以前的位置。",
+        "双向观测块：读取有效观测，不读取未知未来或监督答案。",
+        "混合前缀布局：明确每个区域之间是否允许信息流动，并在所有层保持约定。"
+      ],
+      "takeaway": "先由预测目标决定合法条件，再选择 Attention Mask。",
+      "lead": "多层可见性描述信息经过若干层连接后，可能从哪些原始输入到达当前输出。单层 Mask 约束的是直接读取，多层还会产生间接路径。下面沿两层模型说明表示更新、因果性以及间接泄漏。",
+      "code": "import math\nimport torch\n\nx = torch.tensor([[1., 0.], [0., 2.], [-1., 1.]], dtype=torch.float64)\ndef layer(z):\n    weights = torch.softmax(z @ z.T / math.sqrt(z.shape[-1]), dim=-1)\n    return z + weights @ z, weights\n\nh, a_first = layer(x)\ny, a_second = layer(h)\nfrozen_readout = h + a_first @ h\nassert not torch.allclose(a_first, a_second)\nassert not torch.allclose(y, frozen_readout)\ntorch.testing.assert_close(a_first.sum(-1), torch.ones(3, dtype=x.dtype))\ntorch.testing.assert_close(a_second.sum(-1), torch.ones(3, dtype=x.dtype))\nprint(\"通过：相同投影与可见性下，更新后的表示改变了第二层读取权重。\")\n",
+      "codeExplanation": "这里关闭位置编码、FFN 和学习投影，只保留内容匹配与残差，避免把不同参数的影响混入对照。frozen_readout 刻意重复使用第一层权重；它与真正重新计算第二层注意力不同。多层可达性和完整梯度的验证见代码页中对应实现。",
+      "codeKind": "runnable",
+      "figures": [
+        {
+          "src": "/assets/figures/transformer-two-layer-reachability-v2.svg",
+          "title": "两层 Mask 的间接泄漏路径",
+          "alt": "第一层额外允许 token 0 读 token 3，第二层仍采用因果 Mask，但输出 1 可以沿输入 3、第一层 0、第二层 1 的路径受未来影响。",
+          "caption": "第一层的位置 0 读取输入 3，第二层的位置 1 再读取中间位置 0，形成 3→0→1 的间接路径。因果注意力参考 [Attention Is All You Need §3.1](https://arxiv.org/abs/1706.03762)。",
+          "afterParagraph": 8,
+          "width": 1020,
+          "height": 470
+        }
+      ]
+    },
+    {
+      "id": "padding-and-empty",
+      "title": "Padding、无效 Query 与全遮蔽行",
+      "body": [
+        "Key Padding Mask 阻止其他位置读取无效 Key，但不自动说明无效 Query 的输出应该怎样处理。一个 Padding Query 仍可能读到有效上下文并输出非零向量；若随后平均池化、计算辅助 Loss 或把输出送入其他模块，就需要另外处理 Query 的有效位。只在输入处把 Padding embedding 置零，也不能阻止投影偏置和位置编码再次产生非零状态。",
+        "若一整行 Query 没有任何可见 Key，把该行分数全设为负无穷再直接 Softmax，常见手写实现会出现无定义的归一化，产生 NaN。仅将负无穷替换为绝对值很大的有限负数不能解决问题：全行都是同一数值时会得到均匀权重，错误地读取所有 V。可选约定包括拒绝此输入，或将空行的注意力输出定义为零；具体选择应随任务明确说明。",
+        "手写 Attention 对全遮蔽行输出零：先识别 `has_key`，在 Softmax 前把空行临时替换成安全的有限分数，再将禁止位置权重置零。这样空行最终所有权重均为零，且反向保持有限。对照官方函数时也显式包上相同的空行策略，避免依赖某一内核版本的隐含行为。需要注意，注意力输出为零以后，带偏置的 \\(W_O\\)、残差和后续 FFN 仍可产生非零最终状态；若约定要求无效位置为零，要在合适的模块边界再次处理。",
+        "主案例完整训练支持每条至少一个有效位置的右补齐，最后在 Block 与输出头边界清零无效 Query。缓存演示则仅接受等历史长度、全部有效的序列；带 Padding 的完整前向返回 `cache=None`。这项简化避免在没有保存历史有效位和每样本位置编号时错误复用缓存；通用变长 Batch 的缓存需要额外元数据，不能仅凭一个 `[B,H,P,d_h]` 张量恢复。"
+      ],
+      "formula": "h_i=\\mathbb{1}\\!\\left[\\sum_j\\mathrm{allowed}_{ij}>0\\right],\\qquad Z_i=0\\ \\text{when }h_i=0",
+      "code": "has_key = allowed.any(dim=-1, keepdim=True)\nscores = scores.masked_fill(~allowed, float('-inf'))\nsafe_scores = torch.where(has_key, scores, torch.zeros_like(scores))\nweights = safe_scores.softmax(-1).masked_fill(~allowed, 0.0)\nz = weights @ v",
+      "takeaway": "空行必须先定义语义，再保证前向与反向都符合这一语义。",
+      "focus": {
+        "kind": "易错",
+        "title": "全遮蔽行需要明确约定",
+        "explanation": "若一行所有分数均为负无穷，普通稳定Softmax中的“减去行最大值”会遇到负无穷减负无穷。用一个很大的负数替代也不自动正确：所有分数相同会产生均匀分布，仍然读入无效Value。",
+        "check": "教学实现对全无效Query规定零输出，并检查反向梯度有限；不要假定不同API、精度和内核的空行行为相同。"
+      },
+      "lead": "Padding 是为统一存储长度加入的无效位置；全遮蔽行是某个 Query 没有任何合法 Key 的情况。前者需要分别处理输入读取、Query 输出与损失，后者还需要定义空集合读出的数值行为。",
+      "codeKind": "fragment",
+      "codeExplanation": "局部核心依赖 torch、有限 scores、布尔 allowed 与 v。可独立运行的完整边界检查见 `safe-masked-attention` 练习；`CausalAttention.forward` 在同一安全归一化后继续处理输出偏置和无效 Query。"
+    },
+    {
+      "id": "cross-attention",
+      "title": "Cross-Attention 与条件压缩",
+      "body": [
+        "交叉注意力让一组 Query 读取另一组 Key/Value。例如动作查询 \\(X\\in\\mathbb{R}^{B\\times L\\times D}\\)，视觉语言上下文 \\(C\\in\\mathbb{R}^{B\\times S\\times D_{\\mathrm{context}}}\\)。Q 由 X 投影，K 和 V 由 C 投影；输出为 L 个读出向量，而不是 S 个。Query 可以是有内容的动作特征，也可以是学习得到的查询向量；固定数量的查询可用于从较长上下文提取有限个表示。",
+        "Q 和 K 的最后一维必须一致，才能做点积；V 的维度可以另选，只需输出投影承接。两边原始特征宽度不必相同，因为线性层可以映射到公共注意力空间。注意力不是把两个序列先沿 Batch 轴堆叠：样本 b 的动作查询只能读取样本 b 的上下文，除非任务显式定义跨样本检索。",
+        "先去掉 Batch 和 Head 以便手算，取两个 Query 与三个条件位置，Q/K 宽度为 2。令 \\(Q=\\sqrt2\\ln 2\\,I_2\\)，K 的三行依次为 (1,0)、(0,1)、(0,0)，V 的三行依次为 (2,0)、(0,4)、(2,2)。两个 Query 的缩放分数分别为 \\((\\ln 2,0,0)\\) 与 \\((0,\\ln 2,0)\\)，所以权重是 \\((1/2,1/4,1/4)\\) 和 \\((1/4,1/2,1/4)\\)。输出分别为 \\((1.5,1.5)\\)、\\((1,2.5)\\)：同一组条件通过不同 Query 产生不同读取。",
+        "现在只保留前两个上下文位置，Query 数仍是 2。分数的行分母由 \\(2+1+1=4\\) 变为 \\(2+1=3\\)，两行权重变为 \\((2/3,1/3)\\) 与 \\((1/3,2/3)\\)，输出为 \\((4/3,4/3)\\) 和 \\((2/3,8/3)\\)。输出长度没有随上下文长度改变，但内容改变了；把第三列权重直接清零而不重新归一化会得到另一个结果。下方代码同时检查“裁去第三个 Key”与“在 Softmax 前屏蔽第三个 Key”等价。",
+        "Cross-Attention 的一次读出并不能保证保留全部空间细节。若视觉骨干先把所有 Patch 平均成一个向量，则后面的 Query 无法恢复已被丢弃的精细位置信息。是否需要保留 Patch 网格、多尺度或相机标识，要根据任务验证。后训练中还应区分冻结骨干参数与切断其计算图：骨干不更新参数，不代表经过骨干的所有上游梯度都应被截断。",
+        "压成一个有效条件 token 后，\\(\\operatorname{softmax}([s])\\) 恒等于 \\([1]\\)。在无注意力 Dropout 时，每个 Query 的读出都等于同一个 V，Q/K 在这条路径上的梯度为零，不能再按查询选择不同空间位置。Value 和输出投影仍可学习，残差仍可保留 Query 的信息，所以这不等于整个块成为常量。需要区分“把条件向量加给每个查询”与“让查询检索一组条件”的机制。",
+        "将它放回主案例的尺寸，四个动作或目标 Query 可以保持 `[2,4,8]`，外部条件则是 `[2,S,D_context]`；两头分数变成 `[2,2,4,S]`，每头输出仍是 `[2,2,4,4]`。需要分别构造 Query 投影 `Linear(8,8)` 与 Key/Value 投影 `Linear(D_context,8)`，而不能继续对同一个 x 使用 packed QKV。主案例本身是 decoder-only，没有偷偷增加 Cross-Attention；已有 `manual-mha` 实现独立验证非方形交叉注意力及全部六组输入／参数梯度，下面的原论文图再说明它在 Encoder–Decoder 中的位置。"
+      ],
+      "formula": "\\begin{aligned}Q&=\\sqrt2\\ln 2\\begin{bmatrix}1&0\\\\0&1\\end{bmatrix},\\quad K=\\begin{bmatrix}1&0\\\\0&1\\\\0&0\\end{bmatrix},\\quad V=\\begin{bmatrix}2&0\\\\0&4\\\\2&2\\end{bmatrix}\\\\ A&=\\operatorname{softmax}_{\\rm row}(QK^\\top/\\sqrt2)=\\begin{bmatrix}1/2&1/4&1/4\\\\1/4&1/2&1/4\\end{bmatrix}\\\\ O&=AV=\\begin{bmatrix}3/2&3/2\\\\1&5/2\\end{bmatrix}\\end{aligned}",
+      "takeaway": "Query 决定输出位置，Key 决定匹配，Value 决定被读取的内容。",
+      "lead": "Cross-Attention 是让一组位置的 Query 读取另一组条件的 Key/Value 的注意力。输出位置由 Query 数量决定，条件序列可以更长或更短。它是主案例之外的一种连接方式，先用独立算例认识，再比较条件压缩。",
+      "code": "import math\nimport torch\n\ndtype = torch.float64\nq = (math.sqrt(2) * math.log(2) * torch.eye(2, dtype=dtype)).requires_grad_()\nk = torch.tensor([[1., 0.], [0., 1.], [0., 0.]], dtype=dtype, requires_grad=True)\nv = torch.tensor([[2., 0.], [0., 4.], [2., 2.]], dtype=dtype, requires_grad=True)\n\ndef read(q, k, v, allowed=None):\n    score = q @ k.T / math.sqrt(q.shape[-1])\n    if allowed is not None:\n        score = score.masked_fill(~allowed, -torch.inf)\n    weight = score.softmax(-1)\n    return weight, weight @ v\n\na3, o3 = read(q, k, v)\na2, o2 = read(q, k[:2], v[:2])\nam, om = read(q, k, v, torch.tensor([[1, 1, 0], [1, 1, 0]], dtype=torch.bool))\ntorch.testing.assert_close(a3, torch.tensor([[.5, .25, .25], [.25, .5, .25]], dtype=dtype))\ntorch.testing.assert_close(o3, torch.tensor([[1.5, 1.5], [1., 2.5]], dtype=dtype))\ntorch.testing.assert_close(o2, torch.tensor([[4/3, 4/3], [2/3, 8/3]], dtype=dtype))\ntorch.testing.assert_close(om, o2)\ntorch.testing.assert_close(am[:, :2], a2)\n# One available key: every query reads the same V; score-path gradients vanish.\na1, o1 = read(q, k[:1], v[:1])\ntorch.testing.assert_close(o1, v[:1].expand(2, -1))\ngq, gk, gv = torch.autograd.grad(o1.sum(), (q, k, v))\nassert torch.count_nonzero(gq) == torch.count_nonzero(gk) == 0\ntorch.testing.assert_close(gv[0], torch.tensor([2., 2.], dtype=dtype))\nprint(\"S=3 weights/output:\", a3.tolist(), o3.tolist())\nprint(\"S=2 weights/output:\", a2.tolist(), o2.tolist())\nprint(\"single-key Q/K gradient maxima:\", gq.abs().max().item(), gk.abs().max().item())\n",
+      "codeKind": "runnable",
+      "codeExplanation": "固定两个 Query，依次改变可用上下文长度为 3、2、1；输出始终有两行。前两个结果可按整数指数质量手算，最后用 Autograd 检验单 Key 时 Q/K 路径梯度为零而 Value 梯度不为零。多头、批量及一般梯度对照保留在代码页的 `manual-mha`，此处只隔离查询与条件的关系。",
+      "figures": [
+        {
+          "src": "/assets/figures/transformer-cross-attention-v2.svg",
+          "title": "不同 Query 如何读取同一组条件",
+          "alt": "两个 Query 读取三个二维 Key/Value，得到不同的两行输出；上下文缩短为两项后重新归一化，输出长度仍由 Query 决定。",
+          "caption": "两条 Query 分别读取同一组条件；条件从三项减为两项后，权重重新归一化，输出仍有两行。机制参考 [Attention Is All You Need §3.2.3](https://arxiv.org/abs/1706.03762)。",
+          "afterParagraph": 4,
+          "width": 980,
+          "height": 700
+        }
+      ]
+    },
+    {
+      "id": "encoder-decoder-families",
+      "title": "Encoder、Decoder：BERT、GPT-2 与 T5",
+      "body": [
+        "Encoder 与 Decoder 首先描述计算结构，自回归则描述条件概率的分解方式。典型 Encoder 在整段已知输入上做双向注意力；它能编码图像 patch 或已知观测，却不能因为名为 Encoder 就合法读取部署时不可得的未来帧。典型 Decoder-only 语言模型用因果 Self-Attention 建立 \\(p_\\theta(y)=\\prod_i p_\\theta(y_i\\mid y_{<i})\\)，训练时对齐真实前缀，生成时逐步追加模型输出。",
+        "Encoder–Decoder 模型把源序列 x 编成表示 \\(C=\\operatorname{Enc}(x)\\)。目标端先对 y 的已知前缀做因果 Self-Attention，再通过 Cross-Attention 读取 C：Q 来自目标隐状态，K/V 来自完整的、已经可用的源表示。它实现 \\(p_\\theta(y\\mid x)=\\prod_i p_\\theta(y_i\\mid y_{<i},x)\\)。目标端的因果性并不要求源序列也做因果注意力；关键是生成每个 \\(y_i\\) 时整个 x 是否已可用。 下式 \\(T_y\\) 是目标序列长度，C 是源编码器输出。",
+        "原论文图需要与本章案例分开阅读。2017 年 Transformer 使用两组各六层的堆叠：Encoder 每层为双向 Self-Attention 与逐位置 FFN；Decoder 每层依次为 masked Self-Attention、读取 Encoder 输出的 Cross-Attention、FFN。每个子层是 \\(\\operatorname{LN}(x+\\operatorname{Sublayer}(x))\\)，即 Post-LN；输入使用 Embedding 与位置编码相加。图中残差跨越子层后进入 Add & Norm，而本章案例的 Norm 位于分支入口，且没有 Encoder 和交叉子层。两张图共享 Attention 的核心计算，却不表示同一种架构或可直接交换权重。",
+        "这些结构在经典预训练工作中对应不同的学习问题。[BERT](https://aclanthology.org/N19-1423/) 从受扰动输入恢复被选中的 token，原版还联合下一句预测；它在可见上下文中建立双向表示。[GPT-2](https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf) 用左侧前缀预测下一个 token，因而直接定义可连续采样的序列概率。[T5](https://www.jmlr.org/papers/v21/20-074.html) 则将任务统一为文本到文本：预训练时把连续缺失片段替换为不同的 sentinel 标记，由目标端按顺序生成缺失片段。它们的差异同时存在于输入构造、可见集合和监督位置，不能只用“都优化交叉熵”概括。",
+        "有 Cross-Attention 或被命名为 decoder 的模块，不一定执行自回归采样。ACT 使用一组动作位置查询并行读出动作块；去噪 Transformer 可以让同一生成时间的噪声动作彼此双向读取，然后一起预测噪声或速度。二者没有把未来干净动作当作输入答案，因此不能仅凭双向 Mask 判定泄漏。是否泄漏应由随机变量、目标和训练时实际可见信息共同判断。",
+        "缓存条件随上述结构变化。因果自回归追加 token 时，历史位置的每层表示不依赖新位置，因而可重用其 K/V；固定 Encoder 输出的 Cross-Attention K/V 也可缓存。双向重编码、修改历史 token、改变前缀的时间调制或不断更新整块噪声动作时，对应表示通常需要重算。具体的等价性与位置偏移见后面的缓存小节，以及[KV Cache 专章](#/learn/kv-cache-inference)。",
+        "ViT 将二维 patch 网格展平为序列后，token 顺序本身并不使无位置编码的 Self-Attention 理解二维邻接；位置、视角和来源编码必须提供相应身份。图像、语言与状态可以在共享序列中交互，也可以保留独立编码器并通过 Cross-Attention 融合。详细的 patch 数量、位置身份与池化信息损失见 [视觉与多模态表示](#/learn/multimodal)，条件路由见 [条件融合](#/learn/conditioning-fusion)。"
+      ],
+      "formula": "p_\\theta(y\\mid x)=\\prod_{i=1}^{T_y}p_\\theta(y_i\\mid y_{<i},C),\\qquad C=\\operatorname{Enc}(x)",
+      "comparison": {
+        "title": "从代表性工作辨认结构与用途",
+        "columns": [
+          "代表工作",
+          "结构与预训练特点",
+          "主要表示或使用方式"
+        ],
+        "rows": [
+          [
+            "BERT（2018/2019）",
+            "双向 Encoder；Masked Language Modeling，原版另有 NSP。预测被选中位置的原词，不建立标准从左到右生成过程。",
+            "提供每个位置的上下文表示，接分类、序列标注或抽取式问答头；能读取任务已提供的左右上下文。"
+          ],
+          [
+            "GPT-2（2019）",
+            "因果 Decoder-only；下一 token 预测。采用 Pre-LN；它使用的学习式绝对位置并非本章示例的 RoPE。",
+            "按前缀续写，逐 token 生成；固定历史时可以复用 KV Cache。生成机制与预测下一个 token 的目标一致。"
+          ],
+          [
+            "T5（2020）",
+            "Encoder–Decoder；源侧双向读取扰动文本，目标侧因果生成缺失片段并通过 Cross-Attention 读取源。",
+            "将翻译、摘要、分类等输出表达为文本；源编码可复用，输出长度不必等于输入长度。"
+          ],
+          [
+            "ACT 的并行动作查询",
+            "动作查询同时读取观测与潜变量；虽然包含 Transformer decoder，却没有逐动作的因果概率分解。",
+            "并行读出动作块；与上述语言预训练目标的区别见[生成式动作策略](#/learn/generative-policy?tab=theory&section=act-conditional-latent-model)。"
+          ]
+        ]
+      },
+      "takeaway": "自回归由条件分解和输入约束定义；Decoder 这个名称不能代替对训练目标的检查。",
+      "lead": "Encoder 将已知输入编码成表示，Decoder 根据可用上下文产生目标输出；自回归则规定输出按前缀逐项分解。三者分属结构与概率组织两个层次。下面据此比较 BERT、GPT-2、T5 与本章小模型。",
+      "figures": [
+        {
+          "src": "/assets/figures/transformer-vaswani-figure1.png",
+          "title": "Transformer 原论文 Figure 1：Encoder–Decoder",
+          "alt": "Attention Is All You Need 原论文结构图：左侧 Encoder，右侧带因果自注意力和交叉注意力的 Decoder，每个子层后执行 Add & Norm。",
+          "caption": "从底部向上读：左侧把源序列编码，右侧接收移位后的目标序列，先作因果自注意力，再通过中间的交叉注意力读取左侧表示。Add & Norm 是先残差相加、再 LayerNorm，即原论文的 Post-LN；它与本章 Pre-LN/RoPE 的 decoder-only 主案例不同。原图：[Vaswani et al., Figure 1](https://arxiv.org/html/1706.03762v7#S3.F1)；[放大查看](/assets/figures/transformer-vaswani-figure1.png) · [出处与复用说明](/assets/figures/attention-figure1-LICENSE.txt)。",
+          "afterParagraph": 3,
+          "width": 1520,
+          "height": 2239
+        }
+      ]
+    },
+    {
+      "id": "attention-backward",
+      "title": "训练后的回看：缩放假设与 Q/K/V 反向传播",
+      "lead": "前面已经把输入、Block、读出头和损失连成完整模型，现在再问训练信号怎样穿过一次注意力。这里分别推导缩放所依赖的假设，以及分数与 Value 的梯度路径。初次阅读可以先完成下一节的缓存对照，再回来逐项核对这些导数。",
+      "body": [
+        "缩放因子可以从二阶矩推导，但必须写明假设。令 \\(q,k\\in\\mathbb{R}^{d_h}\\) 是相互独立、零均值的随机向量，协方差分别为 \\(\\Sigma_q,\\Sigma_k\\)。此时 \\(\\mathbb{E}[q^\\top k]=0\\)，方差等于二阶矩。展开 \\((q^\\top k)^2\\) 后，独立性使 \\(\\mathbb{E}[q_iq_jk_ik_j]=\\mathbb{E}[q_iq_j]\\mathbb{E}[k_ik_j]\\)，于是 \\(\\operatorname{Var}(q^\\top k)=\\sum_{i,j}(\\Sigma_q)_{ij}(\\Sigma_k)_{ij}=\\operatorname{tr}(\\Sigma_q\\Sigma_k)\\)。当两者协方差均为 \\(I\\) 时，方差为 \\(d_h\\)；除以 \\(\\sqrt{d_h}\\) 后为 1。各维方差分别为 \\(\\sigma_q^2,\\sigma_k^2\\) 且无相关时，缩放后的方差则为 \\(\\sigma_q^2\\sigma_k^2\\)，不必等于 1。",
+        "真实 Self-Attention 的 \\(q,k\\) 可能由同一输入投影而来，因而未必相互独立；训练也会改变其均值、协方差与范数。上述结论解释标准初始化附近的典型 Logit 尺度，不能当作任意 Q/K 的恒等式。缩放使用每头 Q/K 宽度 \\(d_h\\)，而非总模型宽度或序列长度。分数差过大时，Softmax 可能接近 one-hot；分数尺度很小又会接近均匀分布。缩放控制这项变化，不保证模型一定学到合适的选择性。",
+        "将[注意力一章推得的 Softmax 导数](#/learn/attention?section=2)写成矩阵前，先记一行缩放分数为 \\((s_1,\\ldots,s_S)\\)、归一化分母为 \\(Z=\\sum_j e^{s_j}\\)，\\(\\delta_{ij}\\) 表示 i=j 时为 1、否则为 0。其 Jacobian 为：\\(J=\\operatorname{diag}(a)-aa^\\top\\)，其中 \\(a\\) 是一个 Query 对所有 Key 的概率列向量。由 \\(J\\mathbf1=0\\)，可知共同平移分数不会改变概率；由 \\(\\operatorname{tr}(J)=1-\\sum_i a_i^2\\)，可见该局部敏感度在 one-hot 极限趋于零。把它接入完整多头计算图时，需要继续区分分数路径与 Value 路径，不能把此极限当成整层所有梯度消失的证明。",
+        "读出 \\(o=\\sum_j a_jv_j\\) 满足 \\(\\partial o/\\partial s_j=a_j(v_j-o)\\)。当所有 Value 相同，分数怎样变化都不改变 \\(o\\)，因此 Q/K 梯度为零；Value 仍能收到梯度。这一局部关系将在下面变成批量矩阵公式，逐项对应代码中的 Q、K、V 反向传播。",
+        "矩阵形式更适合核对代码。设上游输出梯度为 \\(G=\\partial\\mathcal{L}/\\partial O\\)，并将任意中间量 \\(U\\) 的损失梯度简记为 \\(dU=\\partial\\mathcal{L}/\\partial U\\)。先有 \\(dV=A^\\top G\\) 与 \\(dA=GV^\\top\\)；Softmax 回传为 \\(dS=A\\odot[dA-\\operatorname{rowsum}(A\\odot dA)]\\)，其中按行求和后保留一列并广播。最后 \\(dQ=dSK/\\sqrt{d_h}\\)、\\(dK=dS^\\top Q/\\sqrt{d_h}\\)。这些式子暂不含 Dropout。固定禁止连接的分数在图中是常量，对应 \\(dS\\) 应为零；全遮蔽行则要按实现约定单独处理。"
+      ],
+      "formula": "\\begin{aligned}\\operatorname{Var}(q^\\top k)&=\\sum_{i,j}\\mathbb E[q_iq_j]\\mathbb E[k_ik_j]=\\operatorname{tr}(\\Sigma_q\\Sigma_k)\\\\ \\frac{\\partial a_i}{\\partial s_j}&=\\frac{\\delta_{ij}e^{s_i}}{Z}-\\frac{e^{s_i}e^{s_j}}{Z^2}=a_i(\\delta_{ij}-a_j)\\\\ A&=\\operatorname{softmax}_{\\rm row}(QK^\\top/\\sqrt{d_h}),\\quad O=AV\\\\ dV&=A^\\top G,\\quad dA=GV^\\top\\\\ dS&=A\\odot\\bigl(dA-\\operatorname{rowsum}(A\\odot dA)\\bigr)\\\\ dQ&=dSK/\\sqrt{d_h},\\quad dK=dS^\\top Q/\\sqrt{d_h}\\end{aligned}",
+      "code": "import math\nimport torch\n\ntorch.manual_seed(3)\ndtype = torch.float64\nq = torch.randn(2, 3, dtype=dtype, requires_grad=True)\nk = torch.randn(4, 3, dtype=dtype, requires_grad=True)\nv = torch.randn(4, 2, dtype=dtype, requires_grad=True)\ng = torch.randn(2, 2, dtype=dtype)  # 任意上游梯度\nscale = math.sqrt(q.shape[-1])\na = (q @ k.T / scale).softmax(-1)\nout = a @ v\nactual = torch.autograd.grad((out * g).sum(), (q, k, v))\nwith torch.no_grad():\n    da = g @ v.T\n    ds = a * (da - (a * da).sum(-1, keepdim=True))\n    manual = (ds @ k / scale, ds.T @ q / scale, a.T @ g)\nfor got, expected in zip(actual, manual):\n    torch.testing.assert_close(got, expected)\nprint(\"Q/K/V 梯度最大误差:\", [(x-y).abs().max().item() for x, y in zip(actual, manual)])\n",
+      "codeKind": "runnable",
+      "codeExplanation": "Query 长度 2、Key 长度 4、Q/K 宽度 3、Value 宽度 2 刻意不同，避免方形张量掩盖转置错误。随机 g 对应一个明确标量目标；逐项比较三条反向路径，不能只检查总梯度范数。"
+    },
+    {
+      "id": "kv-cache",
+      "title": "KV Cache 与历史状态",
+      "body": [
+        "在标准因果 Transformer 的确定性推理中，新增 token 不会改变过去位置的隐藏状态，因此可以为每层保存过去的 K 和 V。新一轮只计算新增 token 的 Q/K/V，再把新 K/V 接到历史缓存。只需要当前 Query 的输出时，历史 Query 无需重算。缓存按层保存，因为每层的 K/V 来自不同的隐藏状态和投影。",
+        "若已有 P 个历史 token，本次新增 L 个，则 Key 总长为 \\(S=P+L\\)。第 i 个新 Query 的全局位置是 \\(P+i\\)，合法条件为 \\(j\\le P+i\\)。直接对 `[L,S]` 做从左上角起的 tril，会把偏移忘掉；例如 \\(P=3,\\ L=1\\) 时，新 Query 应能看到四个 Key，而从零开始的下三角只允许第一个。第三项练习通过非方形片段、分块生成和完整前向的数值及梯度对照检出这种错误。",
+        "缓存复用需要保持权重、输入内容、位置规则和有关条件不变。双向序列追加位置后，旧位置可能读到新内容，因此一般不能沿用标准因果缓存逻辑。扩散或 Flow Matching 的动作 token 随去噪时间更新，其 K/V 也会变化；固定的视觉语言前缀只有在各层都不依赖动态动作或时间条件时才可复用。缓存是依赖分析的结果，不是根据“前缀”这个名字自动成立。",
+        "训练过程中缓存还涉及计算图寿命、梯度回传和显存，不能把推理时 `detach` 的缓存直接移到需要跨片段反传的训练中。缓存练习保留计算图，以比较分块与整段的梯度；实际生成一般处于 `no_grad` 或 `inference_mode`。它接收已完成投影及位置处理的 Q/K/V，位置编码本身仍由调用方按全局位置正确计算。",
+        "完整案例第一次用 `[2,4]` ID 同时计算四个位置，随后把同一输入切成 (1,1,1,1)、(2,2) 和 (1,3) 三种分块。每层缓存各为一对 `[2,2,P,4]` 的 K/V：K 已做 RoPE，V 未旋转；新片段 Q 长度是本次片段长度，K 长度包含历史。模型在 eval 下比较所有 `[2,4,7]` Logit，并用同一标量探针比较全部 28 组参数梯度。梯度对照故意保留缓存的计算图，只检验数学等价，不作为推荐的训练缓存策略。",
+        "训练后再从两个输入 Token 开始：取最后位置的 `argmax` 作为新 ID，把它反馈给带缓存的模型，并与整个已生成前缀重新计算的最后一个 Logit 比较。这一步区别于把真实标签逐段喂入模型：后续输入由模型自身决定。例子采用贪心解码、等长 Batch 和固定条件，不实现 EOS、采样温度、变长缓存或分页存储；那些工程选择不改变本节要验证的历史不变性。"
+      ],
+      "formula": "K_{\\mathrm{all}}=[K_{\\mathrm{past}};K_{\\mathrm{new}}],\\qquad \\mathrm{allowed}_{ij}=\\mathbb{1}[j\\le P+i]",
+      "takeaway": "非方形 Mask 要带历史偏移；缓存有效性取决于隐藏状态是否真的不变。",
+      "example": {
+        "title": "三个历史 token 后追加两个新 token",
+        "steps": [
+          "历史长度 \\(P=3\\)，新 Query 的绝对位置是 3、4，所有 Key 的位置是 0、1、2、3、4。第一个新 Query 允许读取 0 到 3，第二个允许读取 0 到 4。",
+          "因此两行可见性分别为`[True,True,True,True,False]`和`[True,True,True,True,True]`。它对应 `key_position <= P + query_local_position`。",
+          "直接对 \\(2\\times5\\) 矩阵取无偏移 `tril` 会得到仅第一个 Key、仅前两个 Key 可见，错误屏蔽了已经存在的历史。若新 Token 已旋转 RoPE，其位置也必须从 \\(P\\) 开始。"
+        ],
+        "conclusion": "非方形因果Mask与位置编码都要使用绝对位置。可将整段前向结果与多种分块大小的缓存结果逐项比较。",
+        "afterParagraph": 1
+      },
+      "lead": "KV Cache 是保存各层历史 Key 和 Value、在后续调用中复用的增量计算机制。只有历史表示保持不变时，这份中间结果才仍有效。主案例的因果结构提供这一条件，下面将它连接到位置偏移和等价性。"
+    },
+    {
+      "id": "cost-and-inference",
+      "title": "分块 Softmax、显存与计算量",
+      "body": [
+        "标准密集自注意力的 \\(QK^\\top\\) 和 AV 计算随 \\(T^2D\\) 增长，显式注意力矩阵有 \\(BHT^2\\) 个元素；线性投影约随 \\(TD^2\\) 增长，FFN 还与 \\(D_{\\mathrm{ff}}\\) 有关。增加图像分辨率、相机数量或历史帧会增加 token 数，因此可能显著放大注意力成本。仅看参数量无法预测激活显存。保持宽度不变而把序列长度翻倍，注意力分数元素数约变为四倍。",
+        "FlashAttention 类方法减少显式注意力矩阵的存储和 GPU 层级之间的数据搬运，核心计算仍是密集注意力。它能够分块计算，依赖 Softmax 统计量的可合并性：每个块记录最大值 \\(m\\)、指数和 \\(\\ell=\\sum_j\\exp(s_j-m)\\)，以及未归一化读出 \\(r=\\sum_j\\exp(s_j-m)v_j\\)。两个块合并时先取共同最大值，再按 \\(\\exp(m_{\\mathrm{block}}-m)\\) 重标定各自的 \\(\\ell\\) 和 \\(r\\)，最后输出 \\(r/\\ell\\)。",
+        "不能把两个块各自算出的注意力输出直接平均：不同块的总指数质量通常不同。正确合并相当于恢复同一个全局分母，并非把 Softmax 改成局部归一化。该恒等式在实数代数中精确；浮点重排仍可能产生舍入差异。下面只是验证分块归约原理，实际高性能内核还需安排线程、片上存储与反向重计算，Python 循环本身不代表 FlashAttention 的速度。",
+        "减少中间存储不等于把完整密集注意力的乘加复杂度降成线性。KV Cache 则避免重复生成过去位置的 K/V，每一步新 Query 对已有 Key 的读出随历史长度增长，完整生成的总工作量仍会累积。若共有 \\(N_{\\mathrm{layer}}\\) 层、每层 \\(H_{\\mathrm{KV}}\\) 个 KV 头，且 Key 与 Value 的头宽均为 \\(d_h\\)，长度为 \\(S\\) 的缓存有 \\(2N_{\\mathrm{layer}}BH_{\\mathrm{KV}}S d_h\\) 个元素，再乘每元素字节数才得到容量；GQA 应代入 KV 头数而非 Query 头数。不同层的头数或 Key/Value 维度不同，则应逐层按实际形状求和。",
+        "训练态与推理态也要纳入比较条件。`nn.Dropout` 会响应 `model.eval()`，但 `functional.scaled_dot_product_attention` 的 `dropout_p` 参数需要调用方在推理时明确设为零。做数值对照时固定权重、输入、dtype、Mask 和 Dropout；浮点内核可有容差范围内的差异，不必要求逐位相等。推理 `no_grad` 只关闭自动微分，不会自动切换所有模块的训练状态。",
+        "完整案例还给出了可核查的缓存量：两层、两条样本、两头、四个历史位置、头宽四，共 \\(2\\times2\\times2\\times2\\times4\\times4=256\\) 个 K/V 元素，float64 仅这些张量占 2048 字节。它不包含 Python 容器、参数和临时激活，也不代表生产推理峰值显存。第二份演示同时检查未来扰动、Batch 隔离、三种缓存分块、全部参数梯度、训练循环与自回归反馈；每项断言针对一个具体计算约定，不把训练集 Loss 下降解释成真实任务能力。"
+      ],
+      "formula": "\\begin{aligned}m&=\\max(m_a,m_b)\\\\\\ell&=e^{m_a-m}\\ell_a+e^{m_b-m}\\ell_b\\\\r&=e^{m_a-m}r_a+e^{m_b-m}r_b,\\qquad o=r/\\ell\\end{aligned}",
+      "code": "import torch\n\nscores = torch.tensor([1000., 1001., 999., 1002.], dtype=torch.float64)\nvalues = torch.tensor([[1., 0.], [0., 2.], [3., 1.], [-1., 4.]], dtype=scores.dtype)\n\ndef stats(s, v):\n    m = s.max()\n    e = (s - m).exp()\n    return m, e.sum(), e @ v\n\nma, la, ra = stats(scores[:2], values[:2])\nmb, lb, rb = stats(scores[2:], values[2:])\nm = torch.maximum(ma, mb)\nwa, wb = (ma - m).exp(), (mb - m).exp()\nmerged = (wa * ra + wb * rb) / (wa * la + wb * lb)\nfull = scores.softmax(-1) @ values\nwrong = (ra / la + rb / lb) / 2\ntorch.testing.assert_close(merged, full)\nassert not torch.allclose(wrong, full)\nprint(\"全局 / 正确分块:\", full.tolist(), merged.tolist())\nprint(\"直接平均局部输出的误差:\", (wrong - full).abs().max().item())\n",
+      "takeaway": "输出、梯度和信息流都要验证；训练速度与内存优化不能代替数学等价性检查。",
+      "codeExplanation": "分数约为 1000，直接 `exp(scores)` 会溢出；各块减自己的最大值保持数值稳定，合并时再恢复共同尺度。`ra/la` 是块内归一化的输出，缺少该块的全局概率质量，因而直接平均会改变答案。示例不含 Mask；被完全遮蔽的块需要单独跳过或定义零质量，不能对 \\(-\\infty-(-\\infty)\\) 直接求指数。",
+      "lead": "计算量计数需要执行的运算，激活显存计数运行中保存的中间量，缓存则保存供后续复用的状态。它们随序列和宽度的增长方式不同。先按数据流分清对象，再解释分块 Softmax 为什么能减少存储。",
+      "codeKind": "runnable"
+    },
+    {
+      "id": "reading-vla-code",
+      "title": "VLA 的表示与条件路径",
+      "body": [
+        "先沿数据流找到输入组织：图像经过何种骨干，语言如何分词，状态怎样投影，动作是离散 token、连续查询还是噪声序列。随后标注 token 排列和每个区域长度，再找构建位置编码与 Attention Mask 的位置。这样能够把配置中的网络宽度、头数、动作长度和前向中的张量对应起来。",
+        "读现代 VLA 时，先用架构图辨认单流、双流和 VLM + Action Expert 三种组织方式：单流把多模态 Token 放进同一主干；双流保留独立表示路径，在指定位置交换信息；VLM + Action Expert 则复用预训练视觉语言表示，由动作专家处理连续动作。它们不是能力等级，具体模型也不一定严格落在单一类别。需要核对的是参数是否共享、Token 是否拼接、条件通过 Self-Attention / Cross-Attention / 调制层中的哪条路径进入动作计算，以及动作区的 Mask 是否符合生成目标。",
+        "以 π0 类架构为例，可以把视觉语言观测理解为条件前缀，把带噪动作块理解为需要预测速度的动作后缀；但这只是理解数据流的抽象视角，具体模块边界、注意力实现和参数共享必须按所读版本的论文与源码确认。动作块若在同一生成时间下整体预测速度，块内双向交互可能是合理的；不能因为模块叫 Decoder 就自动套用语言模型的因果 Mask。",
+        "再逐层追踪参数更新路径：哪些模块冻结，哪些适配器或动作头训练，Loss 从哪些输出计算，梯度经过哪些条件分支。冻结参数不等于切断计算图；`no_grad()` 与 `detach()` 也不是同一回事。若用零初始化门控残差加入新条件，例如 \\(h'=h+\\tanh(\\alpha)f_\\phi(c)\\)，初始前向可保持原模型不变，但精确零门控时适配器权重首步梯度也为零，门控参数先获得梯度。这是读 LoRA、Adapter 和参考轨迹注入代码时值得检查的训练细节。",
+        "最后检查训练与部署的一致性：图像处理、tokenizer 特殊符号、归一化统计、时间编号、推理步数、有效位和动作还原必须配套。注意力热图可帮助发现错误连接，却不能单凭高权重断言某个区域就是决策原因：V 的内容、输出投影和后续层都会改变最终影响。需要用受控输入扰动、消融和闭环评估支持模型行为的解释。",
+        "把以上接口放进动作策略后，应继续区分潜变量解码、离散 token 自回归、Diffusion 和 Flow 的生成目标。它们可以共享视觉语言条件编码，却不能互换输出头、时间约定或采样器。[生成式动作策略](#/learn/generative-policy) 将这些接口与 ACT、闭环重规划及后训练目标连接起来。"
+      ],
+      "bullets": [
+        "输入约定 → 投影形状 → 位置与可见性 → Block → 输出头与损失 → 缓存和执行。",
+        "先在小张量上建立可重复的对照，再替换优化内核或接入大模型。"
+      ],
+      "takeaway": "从任务条件到代码证据逐层核对，比只记住 Attention 公式更接近独立修改模型的能力。",
+      "lead": "VLA 是将视觉与语言条件用于动作预测的模型家族，Transformer 可以承担其观测编码或动作计算。位置、Mask、条件流与损失决定具体接口。下面用本章已定义的机制阅读这些连接，不预设所有 VLA 都有同一架构。",
+      "figures": [
+        {
+          "src": "/assets/figures/vla-action-expert-flow.svg",
+          "title": "VLA 条件动作生成的数据流",
+          "alt": "视觉语言观测形成条件前缀，带噪动作形成动作后缀，Action Expert Transformer 预测速度，再由 ODE 求解器生成动作块。",
+          "caption": "概念级数据流示意，不代表所有 VLA 使用相同的模块边界、参数共享或注意力 Mask。阅读具体模型时应以对应版本源码为准。",
+          "afterParagraph": 1,
+          "width": 1000,
+          "height": 580
+        }
+      ]
+    }
+  ]
 }

@@ -403,9 +403,7 @@
       "归一化"
     ],
     "prerequisites": [
-      "tensor",
-      "numerical",
-      "losses"
+      "behavior-cloning"
     ],
     "objectives": [
       "写清动作的坐标系、单位、参考量和执行语义",
@@ -475,33 +473,6 @@
         }
       },
       {
-        "title": "完整相对位姿：顺序不可交换",
-        "body": [
-          "位姿 T 由旋转 R 和平移 p 组成，可写成 \\(T=\\begin{bmatrix}R&p\\\\0&1\\end{bmatrix}\\) 的 4×4 齐次矩阵；\\(\\mathrm{SE}(3)\\) 指由这些三维旋转和平移组成的刚体变换集合。身体坐标下的相对变换定义为 \\(\\Delta T_{\\rm body}=T_t^{-1}T_{t+1}\\)，于是 \\(T_{t+1}=T_t\\Delta T_{\\rm body}\\)。空间坐标下的增量可以定义为 \\(\\Delta T_{\\rm space}=T_{t+1}T_t^{-1}\\)，对应 \\(T_{t+1}=\\Delta T_{\\rm space}T_t\\)。左右乘不是记号偏好，而是增量表达坐标系的不同。",
-          "展开身体增量可见其旋转为 \\(R_t^\\top R_{t+1}\\)、平移为 \\(R_t^\\top(p_{t+1}-p_t)\\)。因此平移与旋转具有清楚的共同参考。若只把两组欧拉角逐元素相减，然后与工具系位移拼接，通常没有实现上述群上的相对变换；有限旋转不可交换，Euler 角还有周期、轴顺序和奇异性问题。",
-          "对于很小的运动，可用局部旋转向量或李代数坐标表示增量，但它是局部参数化，仍需说明指数映射、参考坐标与单位。把局部近似推广到大角度运动前，应通过组合恢复、逆变换和多次更新的对照检查。与机器人接口连接时，尤其要核对库采用的四元数顺序和旋转约定。"
-        ],
-        "formula": "\\Delta T_b=T_t^{-1}T_{t+1},\\quad \\Delta T_s=T_{t+1}T_t^{-1},\\quad T_t\\Delta T_b=\\Delta T_sT_t",
-        "focus": {
-          "kind": "易错",
-          "title": "相对位姿不是所有分量逐项相减",
-          "explanation": "有限旋转的组合顺序会改变结果，Euler 角差不能普遍替代相对旋转。",
-          "check": "选择两个不绕同一轴的旋转，分别编码和恢复，检查是否回到同一个变换矩阵。"
-        },
-        "id": "2",
-        "lead": "位姿由位置和朝向共同组成，相对位姿是以前一个位姿为参照描述后一个位姿的变换。参照选在物体自身还是空间固定坐标，会改变乘法顺序。下面先定义两种相对变换，再验证恢复关系。"
-      },
-      {
-        "title": "旋转表示与损失要一起设计",
-        "body": [
-          "单位四元数以四个数 \\(q=(w,x,y,z)\\) 表示旋转，并满足 \\(w^2+x^2+y^2+z^2=1\\)；分量排列仍需与具体接口一致。同一个旋转可以由 q 与 −q 两个单位四元数表示。直接计算两者欧氏 MSE，会把物理上相同的姿态当成相距很远的标签；若没有单位范数约束，网络输出还可能不对应合法旋转。可以采用一致的表示处理和符号不变的旋转误差，但规范化与符号选择在边界处仍应做数值检查。",
-          "Euler 角维度少，但存在周期跳变和参数化奇异性。旋转矩阵有九个数和正交约束；连续六维表示通常还要经过正交化才能得到旋转。不存在只根据输出维数就能决定的最佳表示，关键是数据覆盖、模型优化、解码过程以及评价的几何误差是否匹配。",
-          "对 \\(R_{\\rm pred}\\) 与 \\(R_{\\rm true}\\)，可用相对旋转的角度衡量姿态差，计算 arccos 前要把理论上在 [−1,1] 的输入按数值误差裁剪。不要把旋转误差的弧度与位置误差的米直接解释成同一种量。训练目标可加权，但评估时应分别报告可解释的物理指标，以免一个标量掩盖某类严重偏差。"
-        ],
-        "id": "3",
-        "lead": "旋转表示是用数值参数描述三维朝向的方法，例如角度、旋转矩阵或单位四元数。单位四元数存在两组符号对应同一旋转的情形，因此参数的欧氏距离不总等于物理朝向差。表示约束与损失需要共同定义。"
-      },
-      {
         "title": "标准化定义了误差的几何",
         "body": [
           "以位置（米）、角度（度）与无量纲夹爪命令为例，目标分别为 0.01、90、1，先人为选取参考尺度 0.01、90、1。零预测的未归一化逐维平方误差为 0.0001、8100、1，标准化后均为 1。这只说明所选尺度改变了权重，不说明三个维度的物理重要性相同。若希望保留给定的物理损失权重 \\(w_i\\)，应在标准化坐标中使用 \\(w_i s_i^2\\)。角度的周期、旋转表示和接触约束仍需在动作语义层处理。",
@@ -537,20 +508,6 @@
         "lead": "动作标准化是把不同单位的动作映射到模型使用的坐标尺度。标准化后计算等权误差，相当于在物理坐标中采用某种加权度量。下面区分数值尺度、测量噪声与任务容忍度，避免把它当成中性换单位。"
       },
       {
-        "title": "动作分箱、词表映射与解码误差",
-        "body": [
-          "离散动作模型需要把连续标签变成类别。一个基础方案是先把各维动作归一化，再将区间 [ℓ,u] 划为 N 个等宽区间，以区间索引 k 作为离散类别，解码时取区间中心。这里明确使用 N+1 个边界、N 个中心；不同实现对“分箱数”和端点的约定可能不同，迁移权重时必须连同原 Tokenizer 一起读取。",
-          "分箱索引与模型词表 ID 是两个对象。下面的教学实现使用 \\(i=i_0+k\\) 将动作类别映射到一个独立 ID 段；实际模型也可能使用反向映射或复用词表末端。训练标签、输出头允许的 ID 和解码器必须严格互逆。若逐维编码动作块，还要固定时间优先或维度优先的展开顺序，并单独处理特殊 Token 与 Padding，不能把它们解码成动作。",
-          "对区间内的标量，中心解码的绝对量化误差不超过半个区间宽度。越界值会先被裁剪，发生饱和，此时相对原值的总误差不再受这一上界约束。若物理动作通过 \\(a_{\\rm phys}=\\mu+s a\\) 恢复，对应的区间内误差上界为 \\(\\frac{|s|\\Delta}{2}\\)；因此分箱数、动作尺度和控制精度需要一起检查。这个上界只描述正确类别的编码误差，并不保证模型预测错类别时仍有同样精度。",
-          "逐时刻、逐维分箱通常需要 \\(H D\\) 个动作 Token。它不等于 FAST：FAST 对动作序列使用离散余弦变换和压缩编码，Token 数量及解码依赖具有不同含义。下面只实现均匀标量分箱，用来检查端点、词表范围与误差界，不模拟某个模型的完整 Tokenizer。"
-        ],
-        "formula": "\\Delta=\\frac{u-\\ell}{N},\\qquad k(a)=\\min\\!\\left(N-1,\\left\\lfloor\\frac{\\operatorname{clip}(a,\\ell,u)-\\ell}{\\Delta}\\right\\rfloor\\right),\\qquad \\hat a=\\ell+\\left(k+\\tfrac12\\right)\\Delta,\\qquad |a-\\hat a|\\le\\frac{\\Delta}{2}\\quad(a\\in[\\ell,u]).",
-        "code": "import math\n\n# 教学约定：N 个等宽区间、N 个中心；动作 Token 使用独立连续 ID 段。\ndef grid(n_bins=8, lo=-1.0, hi=1.0, token_start=1000):\n    if type(n_bins) is not int or n_bins < 1:\n        raise ValueError(\"n_bins must be a positive integer\")\n    if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi):\n        raise ValueError(\"bounds must be finite and ordered\")\n    if type(token_start) is not int or token_start < 0:\n        raise ValueError(\"token_start must be a nonnegative integer\")\n    return (hi - lo) / n_bins\n\n\ndef encode_action(values, n_bins=8, lo=-1.0, hi=1.0, token_start=1000):\n    width = grid(n_bins, lo, hi, token_start)\n    ids = []\n    for value in values:\n        value = float(value)\n        if not math.isfinite(value):\n            raise ValueError(\"action must be finite\")\n        clipped = min(hi, max(lo, value))\n        # 上端点 hi 的商为 N，必须截到最后一个有效区间。\n        index = min(n_bins - 1, math.floor((clipped - lo) / width))\n        ids.append(token_start + index)\n    return ids\n\n\ndef decode_action(ids, n_bins=8, lo=-1.0, hi=1.0, token_start=1000):\n    width = grid(n_bins, lo, hi, token_start)\n    values = []\n    for token_id in ids:\n        if type(token_id) is not int or not token_start <= token_id < token_start + n_bins:\n            raise ValueError(\"token ID is outside the action vocabulary\")\n        index = token_id - token_start\n        values.append(lo + (index + 0.5) * width)\n    return values\n\n\nvalues = [-1.0, -0.73, -0.01, 0.0, 0.41, 1.0]\nids = encode_action(values)\nreconstructed = decode_action(ids)\nwidth = grid()\nassert ids[0] == 1000 and ids[-1] == 1007\nassert max(abs(a - b) for a, b in zip(values, reconstructed)) <= width / 2 + 1e-12\nassert encode_action(reconstructed) == ids\n\n# 饱和只保留边界区间，不能恢复原始的越界幅度。\nsaturated = decode_action(encode_action([3.0]))[0]\nassert saturated == 0.875\nassert abs(3.0 - saturated) > width / 2\ntry:\n    decode_action([999])\n    raise AssertionError(\"invalid token ID was accepted\")\nexcept ValueError:\n    pass\nprint(\"quantization checks passed\", ids, reconstructed)\n",
-        "codeExplanation": "encode_action 先裁剪，再计算区间索引，最后映射到词表 ID；decode_action 先检查 ID 范围，再恢复区间中心。断言分别覆盖两端点、区间内误差界、中心重编码、越界饱和以及无效 ID。实际接入模型时，还必须保持归一化统计量、展开顺序与特殊 Token 约定一致。",
-        "id": "added-0",
-        "lead": "动作分箱是把连续范围划成有限区间、用类别索引表示每个动作值的方法；解码再把索引映射回代表值。它建立连续动作与词表之间的接口，同时引入量化误差。先固定边界与中心约定，再分析误差。"
-      },
-      {
         "title": "动作块的参考锚点决定恢复公式",
         "body": [
           "相对动作序列至少有两种常见含义：每一步都相对当前观测时刻的同一姿态，或每一步相对前一个目标姿态。前者恢复时一直使用同一个锚点，后者需要依次组合；二者不仅训练标签不同，遇到推理延迟和丢弃动作前缀时的处理也不同。必须在数据构造与执行器之间明确约定。",
@@ -566,7 +523,8 @@
           "第一层检查形状、有限值、单位和有效位；第二层检查标准化往返；第三层使用已知非平凡位姿验证坐标变换与组合；第四层比较数据管线与部署管线对同一样本的结果。每层解决不同错误，不能因为一个 assert_close 通过就认为整个接口正确。",
           "往返测试本身也有局限：编码与解码如果共享同一个错误单位或错误关节顺序，它们仍可互相抵消。需要额外的具有已知物理含义的样例，例如基座沿一个轴的小位移、某个关节的已知角度变化以及夹爪状态切换。先在受控条件验证命令含义，再将生成模型接入。",
           "旋转矩阵与合成动作可以隔离验证坐标映射和损失。交换动作维、调换 R 与 \\(R^\\top\\)、只把标签的米改为毫米，会分别破坏维度语义、变换方向与尺度一致性。碰撞、接触与跟踪稳定性没有进入这些计算，需要相应系统模型与实验。",
-          "动作向量的意义由对象、单位、坐标系、时间间隔和参考锚点共同定义，归一化或分箱只是在这套意义上再作编码。只有编码与解码沿同一约定对应，模型输出才具有可解释的控制含义。"
+          "动作向量的意义由对象、单位、坐标系、时间间隔和参考锚点共同定义，归一化或分箱只是在这套意义上再作编码。只有编码与解码沿同一约定对应，模型输出才具有可解释的控制含义。",
+          "当前坐标 0.5，模型连续给出两个 +0.1。若都相对当前观测，两个目标都是 0.6。若逐步累加，第二个目标会变成 0.7。下一课把这两个未来目标放进同一个动作块。"
         ],
         "id": "6",
         "lead": "动作接口包含形状、单位、坐标、归一化和时间参考，多项错误还可能在一次往返变换中相互抵消。因此需要让不同层次的测试使用独立的物理参照。验证的目的，是知道某个通过的检查排除了哪些错误，而不是用一个断言代替整个接口审查。"
@@ -732,7 +690,50 @@
       "动作标准化改变各维误差权重，统计量必须固定并与部署一起保存。",
       "动作块相对同一观测锚点与逐步增量累加是不同接口。"
     ],
-    "lead": "状态表示用数值描述机器人当前可获得的信息，动作表示则定义策略输出的每个数对应哪一种命令或控制参考。位置、位移和速度即使维度相同，也有不同单位、参考系与时间含义。本章先区分目标参考和实测响应，再建立坐标、旋转、归一化与离散化的定义，最后把模型数值按原约定恢复为动作。"
+    "lead": "同样一个 0.2，在线性策略课表示向右移动 0.2 米。若控制器把它当作绝对坐标，夹爪从 0.5 出发会向左走到 0.2。训练标签和执行接口必须先对这个数达成一致。",
+    "advancedSections": [
+      {
+        "title": "完整相对位姿：顺序不可交换",
+        "body": [
+          "位姿 T 由旋转 R 和平移 p 组成，可写成 \\(T=\\begin{bmatrix}R&p\\\\0&1\\end{bmatrix}\\) 的 4×4 齐次矩阵；\\(\\mathrm{SE}(3)\\) 指由这些三维旋转和平移组成的刚体变换集合。身体坐标下的相对变换定义为 \\(\\Delta T_{\\rm body}=T_t^{-1}T_{t+1}\\)，于是 \\(T_{t+1}=T_t\\Delta T_{\\rm body}\\)。空间坐标下的增量可以定义为 \\(\\Delta T_{\\rm space}=T_{t+1}T_t^{-1}\\)，对应 \\(T_{t+1}=\\Delta T_{\\rm space}T_t\\)。左右乘不是记号偏好，而是增量表达坐标系的不同。",
+          "展开身体增量可见其旋转为 \\(R_t^\\top R_{t+1}\\)、平移为 \\(R_t^\\top(p_{t+1}-p_t)\\)。因此平移与旋转具有清楚的共同参考。若只把两组欧拉角逐元素相减，然后与工具系位移拼接，通常没有实现上述群上的相对变换；有限旋转不可交换，Euler 角还有周期、轴顺序和奇异性问题。",
+          "对于很小的运动，可用局部旋转向量或李代数坐标表示增量，但它是局部参数化，仍需说明指数映射、参考坐标与单位。把局部近似推广到大角度运动前，应通过组合恢复、逆变换和多次更新的对照检查。与机器人接口连接时，尤其要核对库采用的四元数顺序和旋转约定。"
+        ],
+        "formula": "\\Delta T_b=T_t^{-1}T_{t+1},\\quad \\Delta T_s=T_{t+1}T_t^{-1},\\quad T_t\\Delta T_b=\\Delta T_sT_t",
+        "focus": {
+          "kind": "易错",
+          "title": "相对位姿不是所有分量逐项相减",
+          "explanation": "有限旋转的组合顺序会改变结果，Euler 角差不能普遍替代相对旋转。",
+          "check": "选择两个不绕同一轴的旋转，分别编码和恢复，检查是否回到同一个变换矩阵。"
+        },
+        "id": "2",
+        "lead": "位姿由位置和朝向共同组成，相对位姿是以前一个位姿为参照描述后一个位姿的变换。参照选在物体自身还是空间固定坐标，会改变乘法顺序。下面先定义两种相对变换，再验证恢复关系。"
+      },
+      {
+        "title": "旋转表示与损失要一起设计",
+        "body": [
+          "单位四元数以四个数 \\(q=(w,x,y,z)\\) 表示旋转，并满足 \\(w^2+x^2+y^2+z^2=1\\)；分量排列仍需与具体接口一致。同一个旋转可以由 q 与 −q 两个单位四元数表示。直接计算两者欧氏 MSE，会把物理上相同的姿态当成相距很远的标签；若没有单位范数约束，网络输出还可能不对应合法旋转。可以采用一致的表示处理和符号不变的旋转误差，但规范化与符号选择在边界处仍应做数值检查。",
+          "Euler 角维度少，但存在周期跳变和参数化奇异性。旋转矩阵有九个数和正交约束；连续六维表示通常还要经过正交化才能得到旋转。不存在只根据输出维数就能决定的最佳表示，关键是数据覆盖、模型优化、解码过程以及评价的几何误差是否匹配。",
+          "对 \\(R_{\\rm pred}\\) 与 \\(R_{\\rm true}\\)，可用相对旋转的角度衡量姿态差，计算 arccos 前要把理论上在 [−1,1] 的输入按数值误差裁剪。不要把旋转误差的弧度与位置误差的米直接解释成同一种量。训练目标可加权，但评估时应分别报告可解释的物理指标，以免一个标量掩盖某类严重偏差。"
+        ],
+        "id": "3",
+        "lead": "旋转表示是用数值参数描述三维朝向的方法，例如角度、旋转矩阵或单位四元数。单位四元数存在两组符号对应同一旋转的情形，因此参数的欧氏距离不总等于物理朝向差。表示约束与损失需要共同定义。"
+      },
+      {
+        "title": "动作分箱、词表映射与解码误差",
+        "body": [
+          "离散动作模型需要把连续标签变成类别。一个基础方案是先把各维动作归一化，再将区间 [ℓ,u] 划为 N 个等宽区间，以区间索引 k 作为离散类别，解码时取区间中心。这里明确使用 N+1 个边界、N 个中心；不同实现对“分箱数”和端点的约定可能不同，迁移权重时必须连同原 Tokenizer 一起读取。",
+          "分箱索引与模型词表 ID 是两个对象。下面的教学实现使用 \\(i=i_0+k\\) 将动作类别映射到一个独立 ID 段；实际模型也可能使用反向映射或复用词表末端。训练标签、输出头允许的 ID 和解码器必须严格互逆。若逐维编码动作块，还要固定时间优先或维度优先的展开顺序，并单独处理特殊 Token 与 Padding，不能把它们解码成动作。",
+          "对区间内的标量，中心解码的绝对量化误差不超过半个区间宽度。越界值会先被裁剪，发生饱和，此时相对原值的总误差不再受这一上界约束。若物理动作通过 \\(a_{\\rm phys}=\\mu+s a\\) 恢复，对应的区间内误差上界为 \\(\\frac{|s|\\Delta}{2}\\)；因此分箱数、动作尺度和控制精度需要一起检查。这个上界只描述正确类别的编码误差，并不保证模型预测错类别时仍有同样精度。",
+          "逐时刻、逐维分箱通常需要 \\(H D\\) 个动作 Token。它不等于 FAST：FAST 对动作序列使用离散余弦变换和压缩编码，Token 数量及解码依赖具有不同含义。下面只实现均匀标量分箱，用来检查端点、词表范围与误差界，不模拟某个模型的完整 Tokenizer。"
+        ],
+        "formula": "\\Delta=\\frac{u-\\ell}{N},\\qquad k(a)=\\min\\!\\left(N-1,\\left\\lfloor\\frac{\\operatorname{clip}(a,\\ell,u)-\\ell}{\\Delta}\\right\\rfloor\\right),\\qquad \\hat a=\\ell+\\left(k+\\tfrac12\\right)\\Delta,\\qquad |a-\\hat a|\\le\\frac{\\Delta}{2}\\quad(a\\in[\\ell,u]).",
+        "code": "import math\n\n# 教学约定：N 个等宽区间、N 个中心；动作 Token 使用独立连续 ID 段。\ndef grid(n_bins=8, lo=-1.0, hi=1.0, token_start=1000):\n    if type(n_bins) is not int or n_bins < 1:\n        raise ValueError(\"n_bins must be a positive integer\")\n    if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi):\n        raise ValueError(\"bounds must be finite and ordered\")\n    if type(token_start) is not int or token_start < 0:\n        raise ValueError(\"token_start must be a nonnegative integer\")\n    return (hi - lo) / n_bins\n\n\ndef encode_action(values, n_bins=8, lo=-1.0, hi=1.0, token_start=1000):\n    width = grid(n_bins, lo, hi, token_start)\n    ids = []\n    for value in values:\n        value = float(value)\n        if not math.isfinite(value):\n            raise ValueError(\"action must be finite\")\n        clipped = min(hi, max(lo, value))\n        # 上端点 hi 的商为 N，必须截到最后一个有效区间。\n        index = min(n_bins - 1, math.floor((clipped - lo) / width))\n        ids.append(token_start + index)\n    return ids\n\n\ndef decode_action(ids, n_bins=8, lo=-1.0, hi=1.0, token_start=1000):\n    width = grid(n_bins, lo, hi, token_start)\n    values = []\n    for token_id in ids:\n        if type(token_id) is not int or not token_start <= token_id < token_start + n_bins:\n            raise ValueError(\"token ID is outside the action vocabulary\")\n        index = token_id - token_start\n        values.append(lo + (index + 0.5) * width)\n    return values\n\n\nvalues = [-1.0, -0.73, -0.01, 0.0, 0.41, 1.0]\nids = encode_action(values)\nreconstructed = decode_action(ids)\nwidth = grid()\nassert ids[0] == 1000 and ids[-1] == 1007\nassert max(abs(a - b) for a, b in zip(values, reconstructed)) <= width / 2 + 1e-12\nassert encode_action(reconstructed) == ids\n\n# 饱和只保留边界区间，不能恢复原始的越界幅度。\nsaturated = decode_action(encode_action([3.0]))[0]\nassert saturated == 0.875\nassert abs(3.0 - saturated) > width / 2\ntry:\n    decode_action([999])\n    raise AssertionError(\"invalid token ID was accepted\")\nexcept ValueError:\n    pass\nprint(\"quantization checks passed\", ids, reconstructed)\n",
+        "codeExplanation": "encode_action 先裁剪，再计算区间索引，最后映射到词表 ID；decode_action 先检查 ID 范围，再恢复区间中心。断言分别覆盖两端点、区间内误差界、中心重编码、越界饱和以及无效 ID。实际接入模型时，还必须保持归一化统计量、展开顺序与特殊 Token 约定一致。",
+        "id": "added-0",
+        "lead": "动作分箱是把连续范围划成有限区间、用类别索引表示每个动作值的方法；解码再把索引映射回代表值。它建立连续动作与词表之间的接口，同时引入量化误差。先固定边界与中心约定，再分析误差。"
+      }
+    ]
   },
   {
     "id": "action-chunk",

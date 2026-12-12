@@ -1,19 +1,22 @@
 # Embodied ML Lab
 
-面向具身智能与大模型算法研发的学习网站：**学院派理论推导 + PyTorch 工程实现 + 面试手撕训练营**。
+从一次示教出发，学习怎样训练模型、读懂策略输出，再用闭环执行结果判断下一步该改什么。
 
-在线访问：[wxb1870.github.io/embodied-ml-lab](https://wxb1870.github.io/embodied-ml-lab/)
+[从张量开始](https://wxb1870.github.io/embodied-ml-lab/learn/tensor/) · [从回报学到 PPO](https://wxb1870.github.io/embodied-ml-lab/learn/returns-bellman/) · [完整目录](https://wxb1870.github.io/embodied-ml-lab/)
 
-## 核心课程
+## 学习路线
 
-1. 网络基础与视觉表征（3 节）
-2. 现代 Transformer 与多模态骨干（6 节）
-3. 生成模型与连续时间建模（5 节）
-4. 具身策略架构与动作建模（4 节）
-5. 高效微调与后训练对齐（5 节）
-6. 具身智能体与技能编排（5 节）
+1. 从示教到神经网络（4 篇主线）　怎样从几条示范学出下一步位移？
+2. 图像与空间位置（2 篇主线）　模型看到了盒子，能找到它的位置吗？
+3. Transformer 与多模态（6 篇主线，1 篇拓展）　换一句指令，模型会看向另一件商品吗？
+4. 模仿学习与闭环执行（3 篇主线）　离线误差很小，机器人为什么还会抓偏？
+5. 生成模型与 VLA（5 篇主线，2 篇拓展）　两条路都能绕过去，为什么模型偏要走中间？
+6. 微调与奖励学习（6 篇主线）　只有执行结果，怎样改善下一次选择？
+7. 具身智能体与技能编排（5 篇主线）　夹爪闭合了，凭什么判断任务已经完成？
 
-共 28 节主干课程。附录 A 收录 4 节数学与优化基础，附录 B 收录 9 节 PyTorch 训练工程速查。
+31 篇主线按先修关系排列。KV Cache、Score 与 SDE、DiT 与 AdaLN-Zero 可单独选读。附录收录 4 篇数学与优化基础和 9 篇 PyTorch 训练工程速查。
+
+`content/curriculum.json` 决定首页和翻页顺序。`further` 中的课程仍可从目录进入。正文中的 `advancedSections` 保留检索和直达链接，`predict` 保存随文问题与折叠答案。
 
 ## 技术架构
 

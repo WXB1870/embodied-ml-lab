@@ -1,0 +1,203 @@
+[
+  {
+    "id": "linear-policy",
+    "module": "network-foundations",
+    "number": 2,
+    "title": "从两条示教学出一个线性策略",
+    "subtitle": "预测位移，测量误差，更新一个参数。",
+    "tags": [
+      "线性回归",
+      "梯度下降",
+      "MSE"
+    ],
+    "prerequisites": [
+      "tensor"
+    ],
+    "minutes": 15,
+    "why": "第一次完整地训练一个模型。",
+    "objectives": [
+      "从观测与示教动作构造一批样本。",
+      "手算一次更新，预测训练后的动作。",
+      "用一条新示范找出直线的局限。"
+    ],
+    "lead": "把夹爪沿一条直线移向盒子。操作者没有给你控制公式，只留下两条记录。你能从中学出一个动作，告诉夹爪下一步走多远吗？",
+    "sections": [
+      {
+        "id": "samples",
+        "title": "把两条记录变成训练数据",
+        "lead": "把目标坐标减去夹爪坐标，得到带方向的距离 e。记录同一时刻操作者发出的位移 a。这里的长度都用米。",
+        "body": [
+          "第一条记录中夹爪在 0.10，目标在 0.35，操作者向右走了 0.10。第二条中夹爪在 0.40，目标在 −0.10，操作者向左走了 0.20。",
+          "目标恰好在夹爪处时，我们希望输出零。所以先试一条过原点的直线，预测位移等于距离乘一个待学习的比例 w。"
+        ],
+        "formula": "\\hat a=w e,\\qquad e=g-p",
+        "comparison": {
+          "title": "两条示范",
+          "columns": [
+            "样本",
+            "当前位置 p",
+            "目标 g",
+            "输入 e",
+            "标签 a"
+          ],
+          "rows": [
+            [
+              "1",
+              "0.10",
+              "0.35",
+              "0.25",
+              "0.10"
+            ],
+            [
+              "2",
+              "0.40",
+              "−0.10",
+              "−0.50",
+              "−0.20"
+            ]
+          ]
+        }
+      },
+      {
+        "id": "loss",
+        "title": "预测错了多少？",
+        "lead": "先令 w = 0。两次预测都为零，误差分别是 −0.10 和 +0.20。直接相加会让相反方向的错误相互抵消。",
+        "body": [
+          "把每项误差平方后求平均，得到均方误差 MSE。代入这两条示范，初始损失为 (0.01 + 0.04) / 2 = 0.025。分母 2 来自两条标量标签。",
+          "现在把 w 改成 0.2。预测分别变为 0.05 和 −0.10，误差都减半。先猜损失会缩小到多少，再运行下面的计算。"
+        ],
+        "formula": "L(w)=\\frac{(0.25w-0.1)^2+(-0.5w+0.2)^2}{2}",
+        "code": "def loss(w):\n    return ((0.25*w - 0.10)**2 + (-0.50*w + 0.20)**2) / 2\n\nprint(round(loss(0), 6), round(loss(0.2), 6))",
+        "codeExplanation": "输出为 0.025 和 0.00625。误差减半，平方误差就只剩四分之一。"
+      },
+      {
+        "id": "update",
+        "title": "让误差告诉我们往哪调",
+        "lead": "每次试一个 w 太慢。导数表示 w 在当前位置增加一点时，损失随之变化的速率。",
+        "body": [
+          "对一个平方项求导，先得到两倍的误差，再乘预测对 w 的导数 e。两项相加除以 2，得到下面这一行。",
+          "代入 w = 0，斜率是 −0.125。负号说明稍微增大 w 会降低损失。沿负梯度走一步，取学习率 1.6，得到 \\(w^+=0-1.6\\times(-0.125)=0.2\\)。这正是刚才试过的值。",
+          "把新参数代回同一批数据，下一次斜率是 −0.0625，更新到 0.3。每次计算都要用当下的预测。试试[手写一次梯度下降](#/learn/linear-policy?tab=exercise&anchor=exercise-task)。"
+        ],
+        "formula": "L'(w)=(0.25w-0.1)\\cdot0.25+(-0.5w+0.2)\\cdot(-0.5)",
+        "code": "w = 0.0\nfor step in range(2):\n    grad = (0.25*w - 0.1)*0.25 + (-0.5*w + 0.2)*(-0.5)\n    w = w - 1.6 * grad\n    print(step + 1, round(w, 3))",
+        "codeExplanation": "输出依次是 0.2、0.3。把学习率改成 6.4 看看。此时 w 在 0 和 0.8 之间振荡，损失保持不变。",
+        "predict": {
+          "ask": "如果把学习率翻倍到 3.2，第一步能走到哪里？",
+          "answer": "新参数为 0 − 3.2 × (−0.125) = 0.4。两条训练记录的预测恰好都正确。换一批距离，斜率会变，同一个步长未必合适。"
+        }
+      },
+      {
+        "id": "holdout",
+        "title": "两条全对，第三条会怎样？",
+        "lead": "反复更新，w 趋近 0.4。把夹爪放到离目标 1 米的位置，模型会给出 0.4 米的位移。",
+        "body": [
+          "新记录显示操作者只走了 0.2 米。原来操作者每次最多走 0.2 米。两条训练数据都没碰到这个上限，所以直线在训练集上表现完美。",
+          "把第三条加入训练集，试着找一条同时穿过这三个点的直线。第一条要求 w = 0.4，第三条却要求 w = 0.2。下一课用[两个 ReLU 单元](#/learn/mlp?section=limited-step)把直线弯出两个拐点。"
+        ]
+      }
+    ],
+    "shapes": [
+      {
+        "name": "e",
+        "shape": "[B, 1]",
+        "meaning": "每条记录的带符号距离"
+      },
+      {
+        "name": "a",
+        "shape": "[B, 1]",
+        "meaning": "示范位移"
+      },
+      {
+        "name": "w",
+        "shape": "[]",
+        "meaning": "共享的标量比例"
+      },
+      {
+        "name": "loss",
+        "shape": "[]",
+        "meaning": "对所有标量误差取平方平均"
+      }
+    ],
+    "code": {
+      "title": "让 PyTorch 重复刚才的两次更新",
+      "source": "import torch\ne = torch.tensor([[0.25], [-0.50]])\na = torch.tensor([[0.10], [-0.20]])\nw = torch.tensor(0.0, requires_grad=True)\nfor expected in (0.2, 0.3):\n    loss = ((w*e - a)**2).mean()\n    loss.backward()\n    print(\"before\", w.item(), \"loss\", loss.item(), \"grad\", w.grad.item())\n    with torch.no_grad():\n        w -= 1.6 * w.grad\n    w.grad = None\n    torch.testing.assert_close(w, torch.tensor(expected))\nprint(\"after\", w.item())",
+      "explanations": [
+        {
+          "lines": "2–4",
+          "text": "两行数据共享一个比例，只有 w 需要求导。"
+        },
+        {
+          "lines": "5–8",
+          "text": "重新计算两条误差。backward 把损失对 w 的导数写入 w.grad。"
+        },
+        {
+          "lines": "9–12",
+          "text": "在计算图之外更新参数，并清除上一步的梯度。"
+        }
+      ],
+      "expected": "两次梯度约为 −0.125、−0.0625，最后 w 约为 0.3。"
+    },
+    "exercise": {
+      "title": "用一批示教更新一次比例",
+      "prompt": "输入等长非空列表 errors（目标减当前位置）和 actions（示范位移）。用平均平方误差对 w 做一次梯度下降，返回新 w。",
+      "runtime": "python",
+      "starter": "def update(w, errors, actions, lr):\n    # TODO\n    raise NotImplementedError\n",
+      "solution": "def update(w, errors, actions, lr):\n    grad = 2 * sum((w*e-a)*e for e,a in zip(errors, actions)) / len(errors)\n    return w - lr*grad",
+      "tests": "assert abs(update(0, [0.25,-0.50],[0.10,-0.20],1.6)-0.2) < 1e-10\nassert abs(update(0.2,[0.25,-0.50],[0.10,-0.20],1.6)-0.3) < 1e-10\nassert abs(update(0,[1.0]*3,[-0.5]*3,0.1)+0.1) < 1e-10",
+      "hints": [
+        "每条样本贡献 2 × 预测误差 × 输入距离。",
+        "先平均，再乘学习率。"
+      ],
+      "explanation": "对所有样本在同一参数点求导。复制整批样本不应改变更新。"
+    },
+    "pytorchTask": {
+      "prompt": "给定标量 w 和同形状的非空浮点张量 e、a，使用 torch.autograd.grad 返回更新后的无梯度标量张量，不修改原 w。",
+      "starter": "import torch\ndef step(w, e, a, lr):\n    raise NotImplementedError\n",
+      "solution": "import torch\ndef step(w, e, a, lr):\n    p = w.detach().clone().requires_grad_()\n    grad, = torch.autograd.grad((p*e-a).square().mean(), p)\n    return p.detach() - lr*grad",
+      "tests": "w = torch.tensor(0.)\ne = torch.tensor([0.25, -0.5])\ny = torch.tensor([0.1, -0.2])\nnew = step(w,e,y,1.6)\ntorch.testing.assert_close(new,torch.tensor(0.2))\nassert w.item()==0 and not new.requires_grad\ntorch.testing.assert_close(step(new,e,y,1.6),torch.tensor(0.3))",
+      "hints": [
+        "先建立可以求导的独立参数副本。"
+      ],
+      "explanation": "autograd.grad 返回梯度元组。用脱离计算图的旧参数计算新值。"
+    },
+    "knowledgeChecks": [
+      {
+        "question": "只把两条样本各复制三次，更新后的 w 变吗？",
+        "answer": [
+          "均值的分子和分母同时增为三倍，梯度不变。"
+        ],
+        "codeFocus": "重复列表再调用 update。",
+        "acceptance": [
+          "应得到 0.2。"
+        ]
+      },
+      {
+        "question": "第三条示范预测偏大，多训练几个 epoch 能同时拟合三条吗？",
+        "answer": [
+          "不能。不同记录要求的斜率不一致。"
+        ],
+        "codeFocus": "比较 0.1/0.25 与 0.2/1。",
+        "acceptance": [
+          "给出两个不同斜率。"
+        ]
+      }
+    ],
+    "pitfalls": [
+      {
+        "title": "训练误差为零就能放心外推",
+        "detail": "检查示范是否覆盖动作限幅区。"
+      },
+      {
+        "title": "只对最后一条样本求导",
+        "detail": "批量梯度需汇总每条记录在同一个参数点的贡献。"
+      }
+    ],
+    "sources": [
+      {
+        "title": "动手学深度学习 · 线性回归的从零开始实现",
+        "url": "https://zh.d2l.ai/chapter_linear-regression/linear-regression-scratch.html"
+      }
+    ]
+  }
+]

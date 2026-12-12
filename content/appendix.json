@@ -354,7 +354,7 @@
       "Regression"
     ],
     "prerequisites": [
-      "tensor"
+      "linear-policy"
     ],
     "objectives": [
       "沿同一条样本追踪两层前向，解释 ReLU 关闭了哪条支路。",
@@ -855,7 +855,7 @@
       "Padding"
     ],
     "prerequisites": [
-      "tensor",
+      "vision-preprocessing",
       "mlp"
     ],
     "objectives": [

@@ -65,6 +65,10 @@ function parseRoute(){
  if(match){path='/learn/'+match[1];if(!params.has('tab'))params.set('tab',match[2]);}
  return {path,params};
 }
+function movedSection(id,params){
+ const section=params.get('section')||params.get('anchor')?.replace(/^section-/,'');
+ return curriculum.movedSections?.[id]?.[section];
+}
 function routeHref(raw){
  const url=new URL(raw.startsWith('#/')?raw.slice(1):raw,location.origin);
  if(url.origin!==location.origin)return raw;
@@ -83,6 +87,12 @@ function routeHref(raw){
  if(parts[0]==='learn'&&parts[1]){
   parts[1]=LEGACY_LESSON_IDS[parts[1]]||parts[1];
   let tab=params.get('tab')||(['code','exercise'].includes(parts[2])?parts[2]:'theory');
+  const movedTarget=movedSection(parts[1],params);
+  if(movedTarget&&tab==='theory'){
+   parts[1]=movedTarget[0];
+   params.delete('anchor');
+   params.set('section',movedTarget[1]);
+  }
   if(raw.startsWith('#/learn/')){
    const map=byId[parts[1]]?.legacyAnchorMap||{};
    const old=params.has('pitfall')?'pitfall-'+params.get('pitfall'):params.get('anchor');
@@ -140,7 +150,7 @@ function canonicalRoute(){
  if(location.hash.startsWith('#/'))history.replaceState(null,'',routeHref(location.hash));
  let {path,params}=parseRoute(),href=null,pendingQuery=null;
  if(path.startsWith('/topics/'))href=routeHref(location.pathname+location.search);
- if(path.startsWith('/learn/')&&LEGACY_LESSON_IDS[path.split('/')[2]])href=routeHref(location.pathname+location.search);
+ if(path.startsWith('/learn/')&&(LEGACY_LESSON_IDS[path.split('/')[2]]||movedSection(path.split('/')[2],params)))href=routeHref(location.pathname+location.search);
  if(path==='/learn'||path==='/topics'||path==='/p0')href='#/'+(params.get('module')?'?chapter='+encodeURIComponent(params.get('module')):'');
  if(path==='/reference'){pendingQuery=params.get('q');href='#/';}
  if(path==='/map')href=byId[params.get('node')]?lessonHref(params.get('node')):'#/';
@@ -210,7 +220,7 @@ function scrollToSection(){
  const lesson=byId[path.split('/')[2]];if(id?.startsWith('section-')&&lesson?.legacySectionMap?.[id.slice(8)])id='section-'+lesson.legacySectionMap[id.slice(8)];
  if(params.has('pitfall'))id='pitfall-'+params.get('pitfall');
  if(params.get('chapter'))id='chapter-'+(curriculum.moduleAliases?.[params.get('chapter')]||params.get('chapter'));
- if(id)requestAnimationFrame(()=>{const el=document.getElementById(id);if(el){const details=el.closest('details');if(details)details.open=true;el.scrollIntoView({block:'start',behavior:'instant'});}});
+ if(id)requestAnimationFrame(()=>{const el=document.getElementById(id);if(el){for(let box=el.closest('details');box;box=box.parentElement?.closest('details'))box.open=true;el.scrollIntoView({block:'start',behavior:'instant'});}});
 }
 function trackSections(){
  const targets=$$('[data-reading-section]');if(!targets.length||!window.IntersectionObserver)return;

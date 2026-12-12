@@ -19,6 +19,7 @@ def cases_for(l):
         cases.extend(('implementation:'+d['id'],d['source']) for d in l.get('extraImplementations',[]))
     return cases
 for lesson in lessons:
+    if lesson.get('theoryOnly'):continue
     cases=cases_for(lesson)
     for kind,source in cases:
         digest=hashlib.sha256(source.encode()).hexdigest()
