@@ -631,7 +631,7 @@
     "number": 43,
     "module": "rl",
     "title": "从一次奖励到回报、V 与 Q",
-    "subtitle": "价值目标、半梯度、终止与外部截断。",
+    "subtitle": "从一次抓取的回报到动作价值、状态价值和 Critic 的训练目标。",
     "minutes": 80,
     "tags": [
       "Return",
@@ -657,9 +657,9 @@
         "body": [
           "规定第一步一定选右，平均得分是 3。这就是这个例子里的动作价值 Q(s,右)。如果连第一步也按策略抽，平均得分变成 0.8 × 0.5 + 0.2 × 3 = 1，这就是状态价值 V(s)。",
           "右侧比当前策略的平均表现好 2 分，左侧差 0.5 分。分别用 0.2 和 0.8 加权，它们的优势恰好抵消。保持奖励不变，把右侧概率提高到 0.4，V 会升到 1.5，此时右侧的优势缩小到 1.5。",
-          "真实任务里不会提前给出两边的平均回报。反复采样可以估计它们，也可以训练网络预测。只拿到一次奖励 3，无法断言下一次也会得 3。接下来把选中、抓起、放入篮子连成三个时刻。"
+          "真实任务里不会提前给出两边的平均回报。反复采样可以估计它们，也可以训练网络预测。只拿到一次奖励 3，无法断言下一次也会得 3。下一节把选中、抓起、放入篮子连成三个时刻。"
         ],
-        "formula": "V^\\pi(s)=\\sum_a\\pi(a\\mid s)Q^\\pi(s,a),\\qquad A^\\pi(s,a)=Q^\\pi(s,a)-V^\\pi(s)",
+        "formula": "\\begin{aligned}V^\\pi(s)&=\\sum_a\\pi(a\\mid s)Q^\\pi(s,a)\\\\A^\\pi(s,a)&=Q^\\pi(s,a)-V^\\pi(s)\\end{aligned}",
         "comparison": {
           "title": "相同画面，两种动作",
           "columns": [
@@ -715,37 +715,34 @@
         "lead": "奖励是一次动作转移后收到的反馈，回报是从当前时刻起按声明规则累计的未来奖励。折扣因子调节不同远期结果的权重。先把单步反馈与整段结果分清，再建立可以递推计算的形式。"
       },
       {
-        "title": "价值与动作价值是带策略条件的期望",
+        "title": "没有人给出 Q，动作价值从哪来？",
         "body": [
-          "\\(V^\\pi(s)=\\mathbb E_\\pi[G_t\\mid s_t=s]\\) 是在状态 s 开始、之后按照策略 \\(\\pi\\) 行动的期望回报。\\(Q^\\pi(s,a)\\) 则先固定当前动作 a，之后再跟随 \\(\\pi\\)。它们不是某一条 rollout 的实际回报，也不是脱离策略的环境常数；策略改变，未来动作分布和价值一般也会改变。",
-          "从回报递推取条件期望，可得 Bellman 期望关系 \\(V^\\pi(s)=\\mathbb E[r+\\gamma V^\\pi(s^\\prime)]\\)，其中动作由 \\(\\pi\\) 采样、下一状态由环境转移产生。若状态并不满足 Markov 性，这种以单个观测为条件的简单递推可能缺少必要信息，循环 critic 或信念表示就需要明确历史状态。",
-          "递推中的关键是全期望，而不是把一个随机回报直接换成常数。先对 \\(G_t=r_t+\\gamma G_{t+1}\\) 在 \\(s_t=s\\) 下取期望，再按动作和下一状态细分：\\[V^\\pi(s)=\\sum_a\\pi(a\\mid s)\\sum_{s^\\prime}P(s^\\prime\\mid s,a)\\left[\\bar r(s,a,s^\\prime)+\\gamma\\mathbb E[G_{t+1}\\mid s^\\prime,\\pi]\\right].\\]其中 \\(\\bar r\\) 是该转移的期望奖励。Markov 性使更早历史可以在最后一个条件期望中去掉，后续仍使用同一策略，于是该项就是 \\(V^\\pi(s^\\prime)\\)。连续状态与动作时把求和换成相应积分；非平稳有限时域则应保留价值的时间索引。",
-          "Bellman 期望方程与最优性方程不同。后者在后续动作中取最大值或按相应最优算子处理，描述最佳可达价值；不能在评估固定策略时随意把后续 V 改成 max Q，就仍称为同一个目标。离线数据来自别的策略时，还要分析覆盖和 off-policy 方法，不能只凭能算出 target 就保证估计正确。"
+          "先做一张很小的环境表。执行动作后，物品可能稳定，也可能歪斜。之后都按同一策略继续。假设稳定时后续平均得 3 分，歪斜时平均得 1 分。直接放有一半机会稳定，先调整有四分之三机会稳定。每条路线都用一步到达下一状态。",
+          "固定第一步为“先调整”，只对接下来会发生什么求平均。取 \\(\\gamma=0.9\\)，于是 \\(Q(s,\\text{调整})=0+0.9(0.75\\times3+0.25\\times1)=2.25\\)。同理，直接放的价值是 \\(0.9(0.5\\times3+0.5\\times1)=1.8\\)。",
+          "现在松开对第一步的限制。假设策略有 20% 的概率先调整，80% 的概率直接放。再对这两种动作求一次平均，得到 \\(V(s)=0.2\\times2.25+0.8\\times1.8=1.89\\)。先调整的优势就是 \\(2.25-1.89=0.36\\)。",
+          "把每条分支的数字换成符号。给定当前状态和动作，下一状态 \\(s^\\prime\\) 仍有随机性，因此先对环境求平均。再由策略对动作求平均。这两层平均就是 Bellman 期望关系。这里假设状态包含了预测后续所需的信息，且后续沿用同一策略。",
+          "实际交互里通常没有这张环境表。可以把相同起点、相同第一步的多次回报取平均，也可以让网络从相似状态的经验中估计。只有状态价值网络的 Actor–Critic 还可以用一次实际回报或一步目标近似这次动作的价值，无需先训练一张完整的 Q 表。"
         ],
-        "formula": "V^\\pi(s)=\\mathbb E_{a\\sim\\pi,s^\\prime}[r+\\gamma V^\\pi(s^\\prime)],\\qquad V^\\pi(s)=\\mathbb E_{a\\sim\\pi}[Q^\\pi(s,a)]",
+        "formula": "\\begin{aligned}Q^\\pi(s,a)&=\\mathbb E[r+\\gamma V^\\pi(s^\\prime)\\mid s,a]\\\\V^\\pi(s)&=\\sum_a\\pi(a\\mid s)Q^\\pi(s,a)\\end{aligned}",
         "id": "1",
-        "lead": "状态价值是从某状态出发、随后按指定策略行动的期望回报，动作价值还固定了第一步动作。Bellman 关系将它们连接到奖励与后继价值。价值是带策略条件的期望，不是某条轨迹已实现的结果。",
-        "example": {
-          "title": "两状态价值来自联立关系",
-          "steps": [
-            "固定策略下，状态 0 总转移到 1，状态 1 总转移到 0；离开状态 0 得到奖励 1，离开状态 1 得到奖励 0，折扣为 \\(\\gamma=0.9\\)。",
-            "Bellman 关系为 \\(V_0=1+\\gamma V_1\\)、\\(V_1=\\gamma V_0\\)。代入得到 \\(V_0=1/(1-\\gamma^2)\\)、\\(V_1=\\gamma/(1-\\gamma^2)\\)。代入 γ=0.9，得到 \\(V_0\\approx5.2632\\)、\\(V_1\\approx4.7368\\)，它们均不是当前一步的奖励。",
-            "这与直接累加交替奖励的几何级数一致。价值来自固定策略下的未来回报，而非当前一步奖励。"
-          ],
-          "conclusion": "联立方程与轨迹回报给出同一结果，展示 Bellman 关系如何把长时信息变成局部自洽条件。",
-          "afterParagraph": 2
-        },
-        "code": "import torch\n\ndtype = torch.float64\ngamma = 0.9\np = torch.tensor([[0., 1.], [1., 0.]], dtype=dtype)\nr = torch.tensor([1., 0.], dtype=dtype)\nv = torch.linalg.solve(torch.eye(2, dtype=dtype) - gamma * p, r)\nclosed = torch.tensor([1 / (1 - gamma ** 2), gamma / (1 - gamma ** 2)], dtype=dtype)\ntorch.testing.assert_close(v, closed, rtol=1e-12, atol=1e-12)\ntorch.testing.assert_close(v, r + gamma * p @ v, rtol=1e-12, atol=1e-12)\ndirect = sum(gamma ** k for k in range(0, 1000, 2))\ntorch.testing.assert_close(v[0], torch.tensor(direct, dtype=dtype))\nprint(\"通过：Bellman 联立解、解析几何级数与直接奖励累加一致。\")\n",
-        "codeExplanation": "此处转移矩阵由一个固定策略确定，奖励有界且折扣小于 1。求解两个标量价值用于核对方程含义，不涉及神经网络拟合或策略改进，也不能据此推断任意 critic 训练都会收敛。"
+        "lead": "机器人已经抓起物品。现在可以直接放，或者先调整再放。两种动作的即时奖励都是 0，为什么它们的价值可能不同？",
+        "code": "def q(stable):\n    return 0.9 * (stable*3 + (1-stable)*1)\n\nadjust = 0.2\ndirect, corrected = q(0.5), q(0.75)\nv = (1-adjust)*direct + adjust*corrected\nprint(direct, corrected)\nprint(round(v, 3), round(corrected-v, 3))",
+        "codeExplanation": "给定后续策略不变，两种操作各自的价值仍是 1.8 和 2.25。调整概率提高到 0.8 后，V 升至 2.16，调整的优势只剩 0.09。若连后续策略也改了，两个 Q 也要重新估计。",
+        "tryIt": {
+          "prompt": "只把当前这一步选择调整的概率改成 0.8。两个 Q 和一个 V 中，谁会变？",
+          "output": "1.8 2.25\n1.89 0.36"
+        }
       },
       {
         "title": "TD 目标与半梯度更新为什么要分开",
         "body": [
+          "实际奖励是 0，手上还有一个后继估计 3，所以这次用 \\(0+0.9\\times3=2.7\\) 当标签。若遇到歪斜，标签会变成 0.9。按调整后的两种结果加权，\\(0.75\\times2.7+0.25\\times0.9=2.25\\)。单次目标会偏离平均值。",
           "一步 TD 使用 \\(y_t=r_t+\\gamma V(s_{t+1})\\) 作为当前 \\(V(s_t)\\) 的训练目标，真正终止时去掉后半项。这用已有价值估计代替等待完整未来回报，称为 bootstrap。它通常比完整 Monte Carlo 回报更早获得更新，但目标也继承了后续估计的误差；这是偏差与方差的取舍。",
           "常见半梯度 TD 将 \\(y_t\\) 视为固定目标，对当前预测回传梯度，因此会对 target 使用 `detach` 或 `no_grad`。如果同一网络计算 `next_value` 又不停止目标梯度，优化器会同时改变目标端以降低残差，得到另一种更新规则。不是所有对 Bellman 残差求完整梯度的方法都非法，但那不再是代码原本声称的普通半梯度 TD。",
+          "把当前预测暂取 1.89。损失 \\(\\tfrac12(1.89-2.7)^2\\) 对当前预测的导数是 −0.81，梯度下降会提高它。若不固定目标，对后继预测的导数又会多出 \\(0.81\\times0.9=0.729\\)，优化器也可以通过压低后继预测来缩小误差。",
           "一些算法使用独立或延迟更新的 target network，缓解目标快速移动；它与 `stop_gradient` 不是同一个操作。目标网络改变用于计算 y 的参数来源，停止梯度决定本次优化沿哪条路径更新。读代码时应分别检查当前网络、目标网络、目标更新节奏和梯度流，避免把这几项混成一个 target 变量。"
         ],
-        "formula": "y_t=r_t+\\gamma(1-d_t)V_{\\rm target}(s_{t+1}),\\qquad L_V=\\frac12\\left(V_\\theta(s_t)-\\operatorname{stopgrad}(y_t)\\right)^2",
+        "formula": "\\begin{aligned}y_t&=r_t+\\gamma(1-d_t)V_{\\rm target}(s_{t+1})\\\\L_V&=\\tfrac12\\left(V_\\theta(s_t)-\\operatorname{stopgrad}(y_t)\\right)^2\\end{aligned}",
         "focus": {
           "kind": "易错",
           "title": "target 叫目标就认为不会有梯度",
@@ -753,7 +750,7 @@
           "check": "检查 `y.requires_grad`，并在最小样例中确认 loss 只更新预期的当前价值路径。"
         },
         "id": "2",
-        "lead": "时间差分（TD）用即时奖励与已有后继价值估计组成训练目标，bootstrap 指用估计的尾部价值代替完整未来。半梯度更新只对当前预测求导，不穿过这份目标。下面说明三者怎样组成一次价值学习。"
+        "lead": "上节先调整的平均价值是 2.25。这一次物品恰好稳定，下一状态的价值估计是 3。只看这一次，应该拿什么数来训练当前的价值网络？"
       },
       {
         "title": "真正终止与外部截断有不同含义",
@@ -871,13 +868,14 @@
     ],
     "knowledgeChecks": [
       {
-        "question": "只把选右的概率从 0.2 调到 0.4。一步任务中哪些 Q 改变？V 呢？",
+        "question": "只把选右概率从 0.2 提到 0.6，仍然左得 0.5、右得 3 并立即结束。两个 Q、V 和右侧优势各是多少？如果下一步还能行动呢？",
         "answer": [
-          "奖励固定且立刻结束，两个 Q 都不变，V 由 1 升到 1.5。多步任务里，未来策略改变也可能改变当前 Q。"
+          "左右 Q 仍是 0.5 和 3。V=0.4×0.5+0.6×3=2，右侧优势缩小到 3−2=1。",
+          "若还有后续，Q 包含后续策略的影响。只改第一步概率且固定后续策略，Q 不变。若连后续决策也改了，Q 要重新评估。"
         ],
-        "codeFocus": "用两个 Q 的加权平均检查。",
+        "codeFocus": "先改首步概率，再单独改稳定状态的后续得分。",
         "acceptance": [
-          "说明为什么一步终止是关键。"
+          "说明第一步固定与后续策略固定是两件事。"
         ]
       },
       {
@@ -931,6 +929,27 @@
     ],
     "lead": "回到左右两个候选。旧策略每五次约有一次选右。这次选右得了 3 分，是否说明这幅画面值 3 分？换成另一个动作，还能期待多少分？",
     "advancedSections": [
+      {
+        "id": "bellman-system",
+        "title": "反复往返的两个状态，怎样同时求值？",
+        "lead": "如果两个状态互相跳转，就找不到能从后往前算的终点。把它们各自的递推式写出来，两个未知数能否一起解出？",
+        "body": [
+          "递推中的关键是全期望，而不是把一个随机回报直接换成常数。先对 \\(G_t=r_t+\\gamma G_{t+1}\\) 在 \\(s_t=s\\) 下取期望，再按动作和下一状态细分。\\[V^\\pi(s)=\\sum_a\\pi(a\\mid s)\\sum_{s^\\prime}P(s^\\prime\\mid s,a)\\left[\\bar r(s,a,s^\\prime)+\\gamma\\mathbb E[G_{t+1}\\mid s^\\prime,\\pi]\\right].\\]其中 \\(\\bar r\\) 是该转移的期望奖励。Markov 性使更早历史可以在最后一个条件期望中去掉，后续仍使用同一策略，于是该项就是 \\(V^\\pi(s^\\prime)\\)。连续状态与动作时把求和换成相应积分。非平稳有限时域则应保留价值的时间索引。",
+          "Bellman 期望方程与最优性方程不同。后者在后续动作中取最大值或按相应最优算子处理，描述最佳可达价值。不能在评估固定策略时随意把后续 V 改成 max Q，就仍称为同一个目标。离线数据来自别的策略时，还要分析覆盖和 off-policy 方法，不能只凭能算出 target 就保证估计正确。"
+        ],
+        "example": {
+          "title": "两状态价值来自联立关系",
+          "steps": [
+            "固定策略下，状态 0 总转移到 1，状态 1 总转移到 0；离开状态 0 得到奖励 1，离开状态 1 得到奖励 0，折扣为 \\(\\gamma=0.9\\)。",
+            "Bellman 关系为 \\(V_0=1+\\gamma V_1\\)、\\(V_1=\\gamma V_0\\)。代入得到 \\(V_0=1/(1-\\gamma^2)\\)、\\(V_1=\\gamma/(1-\\gamma^2)\\)。代入 γ=0.9，得到 \\(V_0\\approx5.2632\\)、\\(V_1\\approx4.7368\\)，它们均不是当前一步的奖励。",
+            "这与直接累加交替奖励的几何级数一致。价值来自固定策略下的未来回报，而非当前一步奖励。"
+          ],
+          "conclusion": "联立方程与轨迹回报给出同一结果，展示 Bellman 关系如何把长时信息变成局部自洽条件。",
+          "afterParagraph": 1
+        },
+        "code": "import torch\n\ndtype = torch.float64\ngamma = 0.9\np = torch.tensor([[0., 1.], [1., 0.]], dtype=dtype)\nr = torch.tensor([1., 0.], dtype=dtype)\nv = torch.linalg.solve(torch.eye(2, dtype=dtype) - gamma * p, r)\nclosed = torch.tensor([1 / (1 - gamma ** 2), gamma / (1 - gamma ** 2)], dtype=dtype)\ntorch.testing.assert_close(v, closed, rtol=1e-12, atol=1e-12)\ntorch.testing.assert_close(v, r + gamma * p @ v, rtol=1e-12, atol=1e-12)\ndirect = sum(gamma ** k for k in range(0, 1000, 2))\ntorch.testing.assert_close(v[0], torch.tensor(direct, dtype=dtype))\nprint(\"通过：Bellman 联立解、解析几何级数与直接奖励累加一致。\")\n",
+        "codeExplanation": "此处转移矩阵由一个固定策略确定，奖励有界且折扣小于 1。求解两个标量价值用于核对方程含义，不涉及神经网络拟合或策略改进，也不能据此推断任意 critic 训练都会收敛。"
+      },
       {
         "title": "多步回报、尾值与递推边界",
         "body": [

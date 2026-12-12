@@ -2,7 +2,7 @@
   "id": "transformer",
   "introLabId": "single-query-readout",
   "title": "Transformer：注意力、残差与序列建模",
-  "subtitle": "从注意力梯度与信息路径，理解表示变换、因果训练和缓存。",
+  "subtitle": "沿着一个位置，从读取三个输入到预测下一个符号，再把误差传回读出层。",
   "lead": "上一课让一个查询读出一条向量。假如给模型四个符号 [0,1,2,3]，要它预测接下来出现的符号，这条向量该交给谁？跟着位置 2 走一遍，看它怎样读前文、更新自己，最后为七个候选打分。",
   "minutes": 240,
   "prerequisites": [
@@ -104,20 +104,19 @@
   "sections": [
     {
       "id": "tokens-and-axes",
-      "title": "从四个输入位置到下一符号：先看完整模型",
+      "title": "输入四个符号，为什么有四次预测？",
       "body": [
-        "从第一行 [0,1,2,3] 开始。查表就是按整数取行，符号 2 取出第 2 号向量，里面有 8 个可训练的数。一个位置有 8 个数，4 个位置合起来就是 [4,8]。把第二条序列叠在前面，得到 [2,4,8]。",
-        "一个 token 是某个位置上的特征向量，不必是一个词。语言模型把离散 ID 查表为向量；视觉模型可把图像 Patch 投影为向量；状态编码器可把关节位置、速度等投影为向量。序列的来源可以不同，但进入同一注意力模块后，各轴的含义必须明确。设输入 \\(X\\in\\mathbb{R}^{B\\times T\\times D}\\)：\\(B\\) 是互不相干的样本，\\(T\\) 是同一样本中的位置，\\(D\\) 是该位置携带的特征。",
-        "主案例的完整序列是两条五符号序列：[[0,1,2,3,4],[3,4,5,6,0]]。前四个 ID 构成输入，后四个构成标签，所以 \\(B=2,T=4,D=8\\)；两头注意力取 \\(H=2,d_h=4\\)，层数记为 \\(N_{\\rm layer}=2\\)。Embedding 把输入变成 [2,4,8]，两个 Block 保持这个形状，最后读出头输出 [2,4,7] 的词表分数。第一条样本的位置 2 要预测符号 3，只能读取输入中的 0、1、2。七个 ID 只是教学符号，没有额外语言语义。",
-        "阅读真实模型时，先记录每一段 token 对应什么：相机、图像格子、文本、状态、噪声动作、历史帧或特殊标记。再记录拼接顺序、长度、有效位和位置编号。来自同一时间的多相机 token、沿时间排列的动作 token，不应因为都在 T 轴上就被当成同一种顺序。一个良好的输入约定要能把输出位置映射回它的物理或语义来源。",
-        "`nn.Linear` 总是映射最后一维；`nn.MultiheadAttention` 默认 `batch_first=False`，使用 `[B,T,D]` 时需要明确设置 `batch_first=True`。约定应在模块边界统一，不能依靠 B 与 T 恰好相等的输入通过形状检查。",
-        "先沿图的左侧从 Embedding 走到输出头，再看右侧一个 Block 的展开：注意力负责跨位置读取，FFN 负责重组当前位置的通道，两次更新分别加回残差。完整实现的 TinyLM.forward、Block.forward 和 CausalAttention.forward 与这三个层次一一对应。主案例采用 decoder-only、Pre-LN、GELU 和 RoPE；原论文的 Encoder–Decoder 是后面的比较对象。现在先进入注意力支路：同一个位置为什么需要分别产生用于匹配和用于读出的向量？"
+        "从 0 开始编号。输入 [0,1,2,3]，把原序列向左错开一格得到标签 [1,2,3,4]。位置 2 面对的题目是“已知 0、1、2，下一个符号是什么？”答案 3 已经出现在输入的下一格，稍后必须挡住它。",
+        "用符号 ID 查表，取出一行 8 个数。4 个位置叠成 [4,8]。再加一条序列 [3,4,5,6,0]，同样取前四个符号，得到两份输入。查表后 \\(X\\) 的形状是 [2,4,8]，三个轴依次是样本 \\(B\\)、位置 \\(T\\)、特征 \\(D\\)。",
+        "沿图左边往下看。两层 Transformer Block 都保留这三个轴，最后的读出层把每行 8 个特征换成 7 个候选符号的分数。输出 [2,4,7] 的前两轴仍能告诉我们在看哪一道题。",
+        "现在放大图中的第一层。它先对一行的 8 个特征做 LayerNorm，再用同一个线性层为这行生成查询、键和值。每种各 8 个数，所以代码投影到 \\(3\\times 8=24\\) 维。每组再分给两个头，每头 4 维。拆分后把头轴换到位置轴前面，每种张量都从 [2,4,8] 变成 [2,2,4,4]。",
+        "两个 2 和两个 4 恰好相等。取 `q[0,0,2,:]`，依次指定第一条样本、第一个头、位置 2，留下 4 个查询坐标。下面用一组便于手算的中间值走通这道题。代码页的 TinyLM 会自己学习这些数值。"
       ],
       "formula": "X\\in\\mathbb{R}^{B\\times T\\times D},\\qquad \\operatorname{Linear}(X)=XW^\\top+b",
-      "code": "import torch\n\ntorch.manual_seed(19)\nx = torch.randn(2, 4, 8)\nprojection = torch.nn.Linear(8, 24)\ny = projection(x)\nassert y.shape == (2, 4, 24)\n",
-      "codeExplanation": "这里使用 PyTorch 的权重存储约定 `W:[out_features,in_features]`，所以前向写成 \\(XW^\\top\\)。",
+      "code": "import torch\n\ntorch.manual_seed(19)\nx = torch.randn(2, 4, 8)\nprojection = torch.nn.Linear(8, 24)\ny = projection(x)\nassert y.shape == (2, 4, 24)\n\nq, k, v = y.chunk(3, dim=-1)\nq = q.reshape(2, 4, 2, 4).transpose(1, 2)\nassert q[0, 0, 2].shape == (4,)\nassert torch.equal(q[0, 0, 2], y[0, 2, :4])\n",
+      "codeExplanation": "这段代码单独检查投影的形状。`Linear` 的权重按 [输出宽度,输入宽度] 存放，跟每行相乘时要转置。用 24 列一起算与分别做三次 8 列的线性投影等价。",
       "takeaway": "先确定每个轴表示什么，再判断 reshape、transpose 和 matmul 是否合理。",
-      "lead": "Token 是序列中携带特征的一个位置，Batch 区分彼此独立的样本，Channel 是一个位置内部的特征坐标。主案例先把离散符号映射为这些向量，再经两层网络预测下一符号。下图给出整网，后续小节拆开其中的模块。",
+      "lead": "把 [0,1,2,3,4] 的最后一项盖住，让模型猜 4。再把最后两项都盖住，它还能练习猜 3。同一条序列可以给出四道题。",
       "codeKind": "runnable",
       "figures": [
         {
@@ -132,75 +131,84 @@
       ]
     },
     {
-      "id": "block-and-normalization",
-      "title": "把读取结果加回表示：组成可堆叠的 Block",
+      "id": "one-query",
+      "title": "位置 2 能从前文读到多少？",
+      "lead": "故意把下一格的分数设得很高。如果因果掩码生效，随便改动那一格的键和值，都不该影响位置 2 的读出。",
       "body": [
-        "一个常见 Pre-LN Block 先归一化输入，再做注意力并加回残差，然后再次归一化，进入 FFN 并加回残差。残差让一条恒等路径与可学习变换并存；层数增加时，下一层操作的是上一层已经整合上下文后的表示。每层通常有自己的 Q/K/V 和 FFN 参数，不是反复应用同一张固定注意力图。 两个子层依次执行：FFN 接收的是已经加过注意力残差的新表示，而不是再次读取原始 x；把两条分支都从同一个旧 x 计算会得到不同的网络。",
-        "以 \\(X\\in\\mathbb R^{B\\times T\\times D}\\) 为一个 Block 的输入，记两套独立参数的归一化为 \\(N_1,N_2\\)，注意力为 \\(A\\)，逐位置网络为 \\(F\\)。Pre-LN 的前向是\\[H=X+A(N_1(X)),\\qquad Y=H+F(N_2(H)).\\]其中 \\(F(U)=\\phi(UW_1^\\top+b_1)W_2^\\top+b_2\\)，\\(W_1\\in\\mathbb R^{D_{\\rm ff}\\times D}\\)、\\(W_2\\in\\mathbb R^{D\\times D_{\\rm ff}}\\)，偏置沿样本与位置广播。两条分支都返回宽度 \\(D\\)，因此相加有定义；下一层读取完整的 \\(Y\\)，并重新计算匹配与非线性。",
-        "主案例的 blocks[0] 和 blocks[1] 都保持 [2,4,8]，但参数独立。第一层输出作为第二层输入，后者重新生成 Q/K/V、注意力权重与 FFN 激活；它不是重复使用第一层的注意力矩阵。两层结束后，最终 LayerNorm 与 readout:8→7 才得到 [2,4,7] 的 Logit。回看开篇整网图：最终 Norm 属于读出前处理，没有把每个 Pre-LN Block 改成 Post-LN。",
-        "Post-LN 把归一化放在残差相加之后，Pre-LN 把它放在分支内部。二者改变梯度路径和激活尺度，不能在加载已有权重时随意交换。Pre-LN 常用于改善深层优化，但这不意味着任意模型都无需 warm-up，也不证明它在所有设置下更优。比较实现时，还应核对最后是否有一次独立的归一化以及 epsilon 的数值。",
-        "标准 LayerNorm 对每个 token 的通道求均值和方差，再使用可学习的缩放与偏移；它通常不会把其他 token 或其他 Batch 混进去。RMSNorm 使用通道均方根进行缩放，省去均值中心化，标准形式只含缩放参数。两者不是可直接互换的函数。把 `normalized_shape` 错设为包含 T 的维度，会改变归一化范围，也可能破坏因果性：较早位置的统计量可能受到未来 token 影响。",
-        "设 Norm 的 Jacobian 为 \\(J_N\\)、分支为 \\(J_F\\)。Pre-Norm 局部 Jacobian 是 \\(J_{\\mathrm{pre}}=I+J_FJ_N\\)，Post-Norm 是 \\(J_{\\mathrm{post}}=J_N(I+J_F)\\)，各项在对应的输入位置求值。前者的恒等旁路没有穿过 \\(J_N\\)；后者的全部梯度都经过它。将分支 \\(F\\) 置零时，Pre-Norm 是恒等映射，Post-Norm 仍是 \\(\\operatorname{Norm}(x)\\)，所以两者应使用不同的零分支测试。",
-        "归一化影响哪些方向，已在[LayerNorm 的 Jacobian 推导](#/learn/normalization?section=2)中建立。这里使用其中的结果：标准化会删除共同平移方向，并压缩整体尺度方向。因此是否让恒等旁路穿过归一化，是实际的函数与梯度差别；若包含学习仿射参数，还需将它的逐通道缩放纳入 \\(J_N\\)，不能直接沿用纯标准化的矩阵。",
-        "恒等项也不能保证梯度范数下界：分支导数可能与它抵消。残差流的尺度还取决于 \\(\\operatorname{Cov}(x,F(x))\\)，不能只用“每层加一点”判断多层累积。Pre-Norm 保留了可用路径，但稳定训练仍依赖初始化、深度、分支尺度和优化设置。",
-        "到这里，残差的两次相加与归一化位置已经确定，但 F 还只是一个符号。注意力把别处的信息带到当前位置之后，网络还需要对这些内容进行非线性重组；这正是下一节 FFN 的工作。",
-        "对应到模型，第一次写成 `x = x + dropout(attention(norm1(x), allowed))`，第二次写成 `x = x + dropout(ffn(norm2(x)))`。这是 Block 的两行核心计算，依赖 attention、两个 norm、ffn 和 dropout。[完整实现](#/learn/transformer?tab=code&anchor=demo-tiny-causal-lm) 的 `Block.forward` 额外展开 FFN 维度、无效 Query 清零和缓存返回；训练态 Dropout 为 0.1，数值对照在 eval 下关闭。"
+        "取加入位置信息后的 \\(q=[2,0,0,0]\\)。四个键的首坐标分别为 \\(0,\\ln2,0,\\ln80\\)。点积只用到首坐标，乘 2 后又除以 \\(\\sqrt{4}=2\\)。于是这一行分数刚好就是这四个数。",
+        "取指数得到 [1,2,1,80]。位置 2 可以看自己和前面两格，只让前三项进入分母。所以权重为 \\([1/4,2/4,1/4,0]\\)。最后一格如果也参加了归一化，分母会从 4 变成 84。",
+        "取四个值向量的第一个坐标 [−1,2,1,999]。其余坐标先设为 0。加权后第一个头输出的首坐标是 \\[o_0=\\frac{-1+2\\times2+1}{4}=1.\\]",
+        "暂时让第二个头输出全零向量。两个头拼成 8 维行向量 \\([1,0,\\ldots,0]\\)。设无偏置输出投影的第一列是 \\([0.5,-1,0,\\ldots,0]^\\top\\)，那么输出恰好取出这一列。这就是注意力给位置 2 的更新量。"
       ],
-      "formula": "J_{\\rm pre}=I+J_FJ_N,\\qquad J_{\\rm post}=J_N(I+J_F)",
-      "takeaway": "残差、归一化范围与顺序都是模型计算的一部分，不只是训练技巧。",
-      "lead": "Transformer Block 是可以重复堆叠的基本网络单元，通常将注意力、逐位置 FFN、残差连接与归一化组合在一起。主案例的 Pre-LN Block 先读取上下文，再处理更新后的特征，每次都把分支结果加回原表示。先看完整结构，再展开 FFN。",
-      "example": {
-        "title": "两次相加用的是哪一个输入？",
-        "afterParagraph": 1,
-        "steps": [
-          "把当前行缩成两维，输入为 [1,2]。假定归一化和注意力计算完毕，分支给出 [0.5,−1]。第一次相加得 [1.5,1]。",
-          "让前馈分支读取更新后的行。假定分支输出 [−0.5,0.2]，第二次相加得到 [1,1.2]。",
-          "若第二次又拿原始 [1,2] 相加，会得到 [0.5,2.2]。形状完全正确，注意力更新却被跳过了。"
-        ],
-        "conclusion": "这里给定两个分支的输出，只检查相加顺序。完整模型在每层重新计算这两个分支。"
-      },
-      "predict": {
-        "ask": "让 FFN 分支输出全零，整个 Block 会原样返回 [1,2] 吗？",
-        "answer": "第一次相加已经把表示更新为 [1.5,1]。第二次只加零，最终仍是 [1.5,1]。要得到原输入，还需要注意力分支的输出也为零。"
-      },
-      "code": "def add(a, b):\n    return [i+j for i, j in zip(a, b)]\nx = [1, 2]\nattn = [0.5, -1]\nffn = [-0.5, 0.2]\nresidual = add(x, attn)\nprint(add(residual, ffn))",
-      "codeExplanation": "第一条残差已把输入更新到 [1.5,1]。用这个结果继续相加才得到 [1,1.2]。换回 x 得到 [0.5,2.2]，丢掉了注意力分支直接传来的部分。这里固定分支输出，单独检查接线。",
+      "code": "from math import exp, log\nq, width = 2, 4\nkeys = [0, log(2), 0, log(80)]\nvalues = [-1, 2, 1, 999]\nmass = [exp(q*k / width**0.5) for k in keys]\nvisible = [w if j <= 2 else 0 for j,w in enumerate(mass)]\ntotal = sum(w*v for w,v in zip(visible, values))\nprint(round(total/sum(visible), 5))\nprint(round(total/sum(mass), 5))",
+      "codeExplanation": "第一行先遮挡再归一化。第二行虽然去掉了未来的值，分母仍保留未来的分数，读出只有 4/84。再把 log(80) 换成 0，第二行又变了。这说明未来信息还能经由分母影响现在。",
       "tryIt": {
-        "prompt": "把最后一行的 `residual` 换回 `x`。两次输出为什么不同？",
-        "output": "[1.0, 1.2]"
+        "prompt": "把最后一个值 999 改成 −999。哪一种写法虽然把最后一项置零，结果仍然偏小？",
+        "output": "1.0\n0.04762"
       }
     },
     {
-      "id": "ffn-and-gating",
-      "title": "从逐位置 MLP 到门控前馈网络",
+      "id": "block-and-normalization",
+      "title": "把更新量加回哪一行？",
       "body": [
-        "标准 FFN 把每个 token 从 D 维升到 \\(D_{\\mathrm{ff}}\\)，经过非线性，再投影回 D。不同 token 共享同一组权重，但各自计算；它本身不读取其他位置。跨 token 信息来自之前的注意力，FFN 则对每个位置已经获得的上下文进行非线性重组。因此 Transformer 不是“只有 Attention”，一个完整 Block 的容量和计算量很大一部分也来自 FFN。",
-        "主案例先采用便于核对的两层 GELU FFN：`up:8→32`、GELU、`down:32→8`，中间张量为 `[2,4,32]`。`Block.forward` 对已完成注意力残差的 `h` 做 `norm2(h)`，随后逐位置计算 FFN；它没有在 Token 轴求和。门控变体是下面的进阶对照，不在同一个最小模型里叠加另一套结构，使读者能先追踪完整的标准分支，再比较表达方式与参数预算。",
-        "对列向量 \\(x\\)，ReLU FFN 在激活模式固定、没有单元恰好为零的局部区域中，Jacobian 为 \\(W_2\\operatorname{diag}(m)W_1\\)，其中 \\(m\\) 标记打开的隐藏单元。它是若干输出方向与输入检测方向的外积之和，秩至多等于打开的单元数和 \\(D\\) 中的较小者。输入跨过激活边界就换一组方向，因而整体函数不是一个固定低秩矩阵；残差 \\(I+J\\) 还可能满秩。GELU、SiLU 则平滑地改变各个方向的权重。",
-        "GELU 或 SiLU 改变非线性形状；SwiGLU 进一步用两条上投影分支，一条经过 SiLU 后与另一条逐元素相乘，再由下投影返回 D。这里的 gate 通常是连续数值，不是硬开关，也不是对 token 做 Softmax。检查代码时要辨认上投影、门控投影和下投影的顺序，不能把乘法误写为相加。",
-        "普通两层 FFN 忽略偏置约有 \\(2DD_{\\mathrm{ff}}\\) 个参数；三投影 SwiGLU 约有 \\(3DD_{\\mathrm{ff}}\\)。若保持近似参数预算，普通 FFN 用 \\(4D\\) 中间宽度时，SwiGLU 可从约 \\(8D/3\\) 起算，再按硬件对齐取整。实际模型可以选择不同宽度。中间维度、激活函数、是否带偏置以及权重绑定，都应从配置和源码确认，不应仅凭模型名称推断。",
-        "SwiGLU 的乘法产生两条梯度路径。令 \\(g=W_gx\\)、\\(u=W_ux\\)，\\(f=W_d[\\operatorname{SiLU}(g)\\odot u]\\)，则 \\(J=W_d[\\operatorname{diag}(u\\odot\\operatorname{SiLU}^{\\prime}(g))W_g+\\operatorname{diag}(\\operatorname{SiLU}(g))W_u]\\)。一项来自门控改变，另一项来自被调制内容改变；漏掉任意一条就不是同一个函数的导数。\\(\\operatorname{SiLU}(g)\\) 可以为负，也不受 \\([0,1]\\) 限制，所以这里的 gate 不是概率分配。"
+        "把输入记为 \\(X\\)，两次归一化记为 \\(N_1,N_2\\)，注意力分支记为 \\(A\\)，前馈分支记为 \\(F\\)。把第一次相加的结果单独命名为 \\(H\\)，就可以直接检查每一条连接。",
+        "两次相加都保留一条原样传递的路径，称为残差连接。两次归一化都放在分支入口，所以叫 Pre-LN。这里关掉随机丢弃，逐行对照 `Block.forward` 中的两次加法。",
+        "为检查两次加法，先借用下一节将要算出的前馈分支输出。下面只列出每行的前两个数。"
       ],
-      "formula": "J_{\\rm SwiGLU}=W_d\\left[\\operatorname{diag}\\!\\left(u\\odot\\operatorname{SiLU}^{\\prime}(g)\\right)W_g+\\operatorname{diag}\\!\\left(\\operatorname{SiLU}(g)\\right)W_u\\right]",
-      "takeaway": "Attention 混合位置，FFN 混合每个位置上的通道；两个阶段共同构成表示变换。",
-      "code": "import torch\nimport torch.nn.functional as F\n\ntorch.manual_seed(4)\ndtype = torch.float64\nx = torch.randn(3, dtype=dtype)\nWg, Wu = (torch.randn(5, 3, dtype=dtype) for _ in range(2))\nWd = torch.randn(3, 5, dtype=dtype)\ndef f(v):\n    return Wd @ (F.silu(Wg @ v) * (Wu @ v))\ng, u = Wg @ x, Wu @ x\nsigmoid = g.sigmoid()\nsilu_derivative = sigmoid + g * sigmoid * (1 - sigmoid)\nmanual = Wd @ (torch.diag(u * silu_derivative) @ Wg\n               + torch.diag(F.silu(g)) @ Wu)\nactual = torch.autograd.functional.jacobian(f, x)\ntorch.testing.assert_close(actual, manual)\nprint(\"SwiGLU Jacobian 最大误差:\", (actual - manual).abs().max().item())\n",
-      "codeExplanation": "为对应公式，这段使用列向量和 `W@x`；模型处理一批行向量时通常写 `x@W.T`。两项分别计算门控与内容支路的导数，合起来才与 autograd 一致。无偏置只为简化记号，不改变乘积求导的两条路径。",
-      "lead": "前馈网络（FFN）是在每个 Token 上独立应用、参数共享的多层感知机。它对注意力已经汇入的上下文作非线性通道变换，本身不再读取其他位置。主案例使用 8→32→8 的 GELU 分支，再以 SwiGLU 作为门控变体比较。",
-      "codeKind": "runnable"
+      "takeaway": "第二个分支读取 H，第二次相加也用 H。",
+      "lead": "注意力算出的 [0.5,−1] 只表示前两个通道要改多少。给这两个通道原来的值 [1,2] 加上它们，得到 [1.5,1]。接下来的前馈网络应该读哪一版？",
+      "example": {
+        "title": "两次相加用的是哪一个输入？",
+        "afterParagraph": 3,
+        "steps": [
+          "输入的前两项为 [1,2]，注意力更新为 [0.5,−1]。第一次相加得 [1.5,1]。",
+          "前馈分支读取更新后的行，给出约 [0.8413,0]。第二次相加得到 [2.3413,1]。",
+          "若第二次又拿原始 [1,2] 相加，会得到 [1.8413,2]。形状相同，第一步的更新却丢失了。"
+        ],
+        "conclusion": "比较最后两行的差，正好是注意力分支的输出。"
+      },
+      "predict": {
+        "ask": "只将前馈分支置零，整个 Block 会原样返回输入吗？",
+        "answer": "这时 Y 等于 H，前两个通道仍为 [1.5,1]。只有注意力更新量也为零时才会原样返回。"
+      },
+      "code": "def add(a, b):\n    return [round(i+j, 4) for i, j in zip(a, b)]\nx = [1, 2]\nattn = [0.5, -1]\nffn = [0.8413, 0]\nresidual = add(x, attn)\nprint(add(residual, ffn))",
+      "codeExplanation": "输出 [2.3413,1]。换回 x 会得到 [1.8413,2]。这里只改变第二次加法使用的输入，前馈分支的输出保持不变。",
+      "tryIt": {
+        "prompt": "把最后一行的 `residual` 换回 `x`。两次输出为什么不同？",
+        "output": "[2.3413, 1]"
+      },
+      "formula": "\\begin{aligned}H&=X+A(N_1(X))\\\\Y&=H+F(N_2(H))\\end{aligned}"
+    },
+    {
+      "id": "ffn-and-gating",
+      "title": "前馈网络如何改写一个位置的特征？",
+      "body": [
+        "把刚才省略的六个数补上。设第一次相加后 \\(H\\) 的这一行是 [1.5,1,1.5,1,1.5,1,1.5,1]。均值为 1.25，标准差为 0.25。为便于手算，设归一化的缩放为 1、偏移为 0，忽略分母中的小量。减去均值再除以标准差，得到交替出现的 +1 和 −1。",
+        "第一层线性变换把 8 个数变成 32 个。令第一行权重为 [1,0,…,0]，其余权重和偏置为 0。于是只有第一个隐藏单元收到 1。激活函数 \\(\\mathrm{GELU}(u)=u\\Phi(u)\\) 中的 \\(\\Phi\\) 表示标准正态分布的累积概率。查得 \\(\\Phi(1)\\approx0.8413\\)，激活后只剩这个数非零。",
+        "第二层线性变换把 32 个数送回 8 个通道。让第一个隐藏单元以权重 1 连到所有偶数编号的通道，其他连接和偏置取零。于是第 0、2、4、6 个通道各增加 0.8413，其余通道不变。加回 H 后，位置 2 的一行变成四组 [2.3413,1]。",
+        "整批计算时，每个位置重复使用同一套权重，中间形状为 [2,4,32]。即使修改位置 0 的 H，也不会改变这次前馈计算在位置 2 的输出。下一层注意力才有机会把这次修改传过来。"
+      ],
+      "takeaway": "把两次线性变换之间的激活去掉，整个分支就能合并成一次仿射变换。",
+      "lead": "上一节加回去的 0.8413 是怎样算出来的？先让一个隐藏单元只看位置 2 的第一个特征，再看它能改变这一行的哪些数。",
+      "formula": "\\begin{aligned}U&=N_2(H)\\\\Z&=\\mathrm{GELU}(UW_1^\\top+b_1)\\\\F(U)&=ZW_2^\\top+b_2\\end{aligned}",
+      "code": "from math import erf, sqrt\nh = [1.5, 1] * 4\nmean = sum(h) / len(h)\nstd = sqrt(sum((x-mean)**2 for x in h) / len(h))\nu = [(x-mean)/std for x in h]\nup = 1\nv = up * u[0]\ng = v * (1 + erf(v/sqrt(2))) / 2\nprint(round(g, 4))\nprint([round(x + (g if i%2 == 0 else 0), 4) for i,x in enumerate(h)])",
+      "codeExplanation": "erf 是计算正态累积概率的一种方法。输入为 −1 时，GELU 输出约 −0.1587，偶数通道会减小。与 ReLU 相比，负输入在这里仍然有影响。",
+      "tryIt": {
+        "prompt": "把 up 从 1 改成 −1。激活后的数是 0、−0.8413，还是另一个值？",
+        "output": "0.8413\n[2.3413, 1, 2.3413, 1, 2.3413, 1, 2.3413, 1]"
+      }
     },
     {
       "id": "mask-contract",
-      "title": "布尔与浮点 Mask",
+      "title": "怎样把手算的可见范围交给模型？",
       "body": [
-        "手写实现约定 `allowed=True` 表示该 Query 可以读取该 Key。于是禁止位置应在 Softmax 前填为负无穷，而允许位置保持原分数。直接将分数乘零不是遮蔽：零分数仍会在 Softmax 中得到正概率。把 Softmax 后的部分权重乘零也会改变行和，除非再进行有明确定义的归一化处理。",
-        "PyTorch 的 `functional.scaled_dot_product_attention` 使用布尔 True 表示允许参与注意力；`nn.MultiheadAttention` 的布尔 `attn_mask` 和 `key_padding_mask` 则用 True 表示禁止或忽略。两者方向相反，形状约定也不同。SDPA 的 Mask 需要可广播到 `[B,H,L,S]`；MHA 的普通二维 `attn_mask` 为 `[L,S]`，批次相关的三维形式为 `[B×H,L,S]`，而 `key_padding_mask` 为 `[B,S]`。",
-        "因此，替换一个实现时不能只替换函数名。应同时核对布尔含义、Mask 的轴、返回结果是否平均头，以及输入是否 `batch_first`。建议在自己的接口层固定 allowed 语义，只在调用库函数的边界做转换。用于 Padding 的有效位、注意力连接图、Loss 有效位是三件相关但不同的事，不应混用同一个未经解释的 mask 变量。",
-        "浮点 Mask 是直接加到 attention logits 上的偏置，并不按布尔 True/False 规则解释。0 表示不加偏置，\\(-\\infty\\) 通常用于禁用连接；非零有限值也可以有意改变相对偏好。",
-        "完整模型把三项条件相交：`key_positions <= positions` 给出因果性，`key_valid` 禁止读取 Padding Key，`valid` 清除无效 Query。由此产生 `[2,1,4,4]` 的 allowed 并广播给两头。这里 `weights` 是 Dropout 前的归一化概率，训练时随后对它使用 Dropout；不能拿随机置零后的行和测试 Softmax 定义。"
+        "完整模型把三项条件相交。`key_positions <= positions` 给出因果性，`key_valid` 禁止读取 Padding Key，`valid` 清除无效 Query。由此产生 `[2,1,4,4]` 的 allowed 并广播给两头。这里 `weights` 是 Dropout 前的归一化概率，训练时随后对它使用 Dropout；不能拿随机置零后的行和测试 Softmax 定义。",
+        "手写实现把允许读取记作 True。对位置 2，分数要加上 \\([0,0,0,-\\infty]\\)。最后一项的指数变为 0，正好得到刚才的分母 4。把原始分数乘 0 却会给分母多加 \\(e^0=1\\)。",
+        "下表的 L 指查询数，S 指候选数。用同一行输入对照手写实现和库函数时，关闭 Dropout，并选一个未来分数特别高的样本。若两者的结果不同，先检查布尔值的方向。"
       ],
       "formula": "M_{bij}=\\begin{cases}0,&\\text{allowed}_{bij}=\\mathrm{True}\\\\-\\infty,&\\text{otherwise}\\end{cases}",
       "code": "# SDPA: True means allowed.\ny = F.scaled_dot_product_attention(q, k, v, attn_mask=allowed, dropout_p=0.0)\n# nn.MultiheadAttention: True means blocked.\nblocked = ~allowed_2d",
-      "takeaway": "Mask 名字相同不代表语义相同；用一个能手算的非对称矩阵核对。",
+      "takeaway": "只改未来符号，前面各行的预测应该保持不变。比较时先关掉随机丢弃。",
       "focus": {
         "kind": "易错",
         "title": "迁移 Mask 时同时转换语义与形状",
@@ -237,21 +245,20 @@
           ]
         ]
       },
-      "lead": "注意力 Mask 定义一行 Query 允许读取哪些 Key。布尔 Mask 通过约定表达允许或禁止，浮点 Mask 则直接给分数加偏置；它们在 Softmax 前改变读取集合或偏好。先固定数学含义，再比较库接口。",
+      "lead": "位置 2 的四个开关是 [真,真,真,假]。换一个注意力接口后，完全相同的四个开关可能只让它看见未来。",
       "codeKind": "fragment",
       "codeExplanation": "接口对照片段，依赖 F、q/k/v、allowed 与 allowed_2d；完整可运行的手写及 SDPA 对照见代码页 `manual-mha`。本章统一用 True 表示允许，在库边界才转换。"
     },
     {
       "id": "teacher-forcing-and-loss",
-      "title": "让每个输出对应一个尚未读取的标签",
+      "title": "位置 2 为什么要预测符号 3？",
       "body": [
-        "回到开篇第一条序列 [0,1,2,3,4]：输入 [0,1,2,3]，标签 [1,2,3,4]。位置 2 的 Logit 用输入前缀 [0,1,2] 预测 3，位置 3 再预测 4。因果 Mask 允许四个位置并行计算，又使每项预测遵守自己的前缀边界。Teacher Forcing 指训练输入使用真实前缀；生成时则要把模型此前输出的符号接回输入。",
-        "标签需要恰好移位一次。有的模型 forward 接受原始 labels 并内部移位；手写训练循环则可能在外部切片。先用带编号的短序列写出每个 logits 位置应该对应哪个 label，再确认是谁执行切片。直接给 logits 同位置的输入 token 当目标，模型可能学到复制；在模型内外各移一次，则会学到跨两步预测，训练仍可能下降。",
-        "指令微调常只对回答或动作 token 计 Loss，但 Prompt token 仍是条件上下文。把 Prompt 的 label 设为忽略，不等于把它从注意力中移除。先得到逐 token CE，再用有效位选择并按明确分母归约；若没有任何有效监督，应拒绝该 Batch 或显式跳过，而不是除以零。动作去噪模型的目标可能是噪声、速度或动作回归，不应机械套用词表 CE 和语言式移位。",
-        "两条主案例序列共有八个监督位置。readout 的 [2,4,7] Logit 展平为 [8,7]，标签展平为 [8]，CE 对八个位置平均；其 Logit 梯度为 \\((p_{b,i,k}-\\mathbf1[k=y_{b,i}])/8\\)，再通过读出头、最终 Norm、两层 Block 回到 Embedding。完整代码调用 loss.backward()，检查全部参数梯度有限，再裁剪并更新 AdamW。两条循环序列的 Loss 下降只检验训练闭环。",
-        "再做一次交换实验。把“红在蓝左边”里的红和蓝调换后，词的集合没变。哪个输入告诉注意力，它们出现的顺序变了？"
+        "为了从第一层的结果接着手算，暂时把第二层的两个分支置零。两次残差相加都保留原值。最后一次 LayerNorm 仍按前面的简化约定计算，将四组 [2.3413,1] 变回四组 [1,−1]。真实的第二层有自己的参数，会重新计算注意力和前馈输出。",
+        "令读出矩阵只有符号 3 对应的那一行、第一列的权重为 \\(\\ln4\\)，其余参数为零。首特征是 1，乘完后七个分数就是 \\([0,0,0,\\ln4,0,0,0]\\)。正确答案占 \\(4/(6+4)=0.4\\)，另外六个符号各占 0.1。",
+        "这里两个“3”含义不同。输入位置 3 是下一格，读它会泄露答案。词表中的符号 3 是输出类别，模型必须有机会选它。假如把原序列换成 [0,1,2,6,4]，位置 2 的输入和预测都不变，正确类别却换成了 6。",
+        "训练时使用真实前缀，称为 Teacher Forcing。生成时，下一轮的输入要接上模型自己的预测。指令微调还可以只对回答计损失，此时提示词依然可以被读取。下式中的 m 记录哪些预测参与平均，至少要有一个有效目标。"
       ],
-      "formula": "\\mathcal L=-\\frac{1}{\\sum_{b,i}m_{bi}}\\sum_{b,i}m_{bi}\\log p_\\theta(y_{bi}\\mid x_{b,\\le i}),\\qquad y_i=x_{i+1}",
+      "formula": "\\begin{aligned}y_{bi}&=x_{b,i+1}\\\\\\ell_{bi}&=-\\log p_\\theta(y_{bi}\\mid x_{b,\\le i})\\\\\\mathcal L&=\\frac{\\sum_{b,i}m_{bi}\\ell_{bi}}{\\sum_{b,i}m_{bi}}\\end{aligned}",
       "code": "inputs, labels = sequence[:, :-1], sequence[:, 1:]\nlogits, _, _ = model(inputs)\nloss = F.cross_entropy(logits.reshape(-1, vocab), labels.reshape(-1))\nloss.backward()",
       "takeaway": "输入可见性、标签对齐和 Loss 有效位分别决定条件、目标与权重。",
       "example": {
@@ -259,13 +266,31 @@
         "steps": [
           "仍用输入 [0,1,2,3] 与标签 [1,2,3,4]。四行 Logit 分别预测 1、2、3、4，不能拿同位置的输入 0、1、2、3 当答案。",
           "若输入 0、1 属于 Prompt，回答从 2 开始，则只忽略目标 1 对应的第一项损失。输入位置 1 的 Logit 预测第一个回答 2，这项监督必须保留；输入 0、1 仍是后续位置可读取的 Key。Loss Mask 应按目标归属设置，不能直接按 Logit 当前输入是否属于 Prompt 设置。",
-          "如果模型封装已经内部shift，而数据侧又提前shift一次，就变成跨两步预测。应该打印一个样本每个logit位置对应的目标token，而不是只观察总loss。"
+          "若模型内部已经移过一次标签，数据侧又移一次，位置 2 就会被拿去预测 4。逐行打印输入和目标，可以在训练前发现这个错误。"
         ],
-        "conclusion": "监督位置、输入可见性与Padding处理应分别写清，再检查组合后的行为。"
+        "conclusion": "按目标是否属于回答来选择监督位置，按输入是否可见来设置注意力。"
       },
-      "lead": "Teacher Forcing 是训练时以真实历史作为下一项预测条件的方法。标签移位把每个输出对应到尚未读取的目标，Loss Mask 再决定哪些预测受监督。下面回到同一条五符号序列，完整连接输出头与反向传播。",
+      "lead": "现在把位置 2 的八个特征送到读出层。刚才的 Softmax 在四个输入位置里分配权重，这次要在七个符号中分配概率。",
       "codeKind": "fragment",
       "codeExplanation": "依赖完整案例中的 `sequence`、TinyLM 实例 `model`、词表大小 `vocab=7` 与 F。可运行的循环见[两层模型实现](#/learn/transformer?tab=code&anchor=demo-tiny-causal-lm)；模型返回 logits、逐层 cache 与可选 trace，因此这里先解包再计算 CE。"
+    },
+    {
+      "id": "logit-gradient",
+      "title": "正确类别的梯度为什么要减 1？",
+      "lead": "这道题给正确答案分了 0.4 的概率，交叉熵是 −ln(0.4)，约为 0.9163。把正确答案的分数提高一点，损失会下降多少？",
+      "body": [
+        "写 \\(z_j\\) 为符号 \\(j\\) 的分数，\\(y=3\\) 为目标。先把 Softmax 代入负对数。除法变成减法，分子里的指数与对数抵消。\\[\\ell=-\\log\\frac{e^{z_y}}{\\sum_i e^{z_i}}=\\log\\left(\\sum_i e^{z_i}\\right)-z_y.\\]",
+        "对 \\(z_j\\) 求导。第一项先对对数求导得到分母的倒数，再乘里面的导数 \\(e^{z_j}\\)，恰好是 \\(p_j\\)。第二项只含正确类别的分数，对 \\(z_3\\) 求导得 −1，对其他分数求导都得 0。",
+        "\\[\\frac{\\partial\\ell}{\\partial z_j}=p_j-\\mathbf{1}[j=y].\\]于是正确类别的梯度是 \\(0.4-1=-0.6\\)，六个其他类别各为 \\(+0.1\\)。总和为 0，吻合给所有分数加同一常数不会改变概率的事实。",
+        "两条序列各有四道题。平均损失下这一格的梯度要再除以 8。对于刚才那个权重，分数等于权重乘首特征 1，所以这一格贡献 \\(-0.6/8\\times1=-0.075\\)。读出层在所有位置共享，更新这个权重前还要加上另外七格的贡献。",
+        "在[完整训练循环](#/learn/transformer?tab=code&anchor=demo-tiny-causal-lm)里，`loss.backward()` 继续把梯度传到最终归一化、两层 Block 和词嵌入。两条序列上的损失下降只能说明训练能运行。再把“红在蓝左边”里的两个颜色互换。符号没变，先后顺序变了。下一课看[位置编码](#/learn/rope)如何把这种差别写进查询和键。"
+      ],
+      "code": "from math import exp, log\ntarget = 3\nz = [0, 0, 0, log(4), 0, 0, 0]\ndef loss(change):\n    scores = z.copy()\n    scores[3] += change\n    return log(sum(exp(x) for x in scores)) - scores[target]\n\nh = 0.0001\nslope = (loss(h) - loss(-h)) / (2*h)\nprint(round(loss(0), 5), round(slope, 5), round(slope/8, 5))",
+      "codeExplanation": "依次显示单题损失、单题对第 3 类分数的导数和平均后这一格的贡献。改成目标 6 后，第 3 类的梯度为 +0.4，沿负梯度走会压低它的分数。",
+      "tryIt": {
+        "prompt": "把正确类别改成 6，仍然只微调符号 3 的分数。斜率会变号吗？",
+        "output": "0.91629 -0.6 -0.075"
+      }
     }
   ],
   "implementations": [
@@ -491,13 +516,14 @@
   ],
   "questions": [
     {
-      "question": "位置 2 负责预测 3。把输入最后的 3 换成 6，位置 2 的七个分数能否改变？",
+      "question": "把原序列 [0,1,2,3,4] 改为 [0,1,2,6,4]，再重新生成标签。位置 2 的七个分数会变吗？符号 3 原来的概率为 0.4，损失对它的分数的导数如何变化？",
       "answer": [
-        "在确定性因果网络里不能。每层都只能读当前位置及以前的表示，逐位置前馈也无法越过掩码。"
+        "从 0 编号。固定参数并关闭 Dropout，位置 2 在每一层都只能读到前缀 [0,1,2]。逐位置前馈也无法看到位置 3，七个分数不变。",
+        "标签随原序列改成 6。原先对第 3 类分数的单题梯度是 0.4−1=−0.6，现在是 0.4−0=+0.4。若只改输入而不重建标签，梯度也不会变。"
       ],
-      "codeFocus": "固定参数，关闭 Dropout，比较两次的 logits[:,2,:]。",
+      "codeFocus": "对比两次前向的 logits[0,2,:]，再单独核对 labels[0,2]。",
       "acceptance": [
-        "区分训练标签和前向输入。"
+        "把前向看得见的信息和训练时使用的标签分开。"
       ]
     },
     {
@@ -734,6 +760,36 @@
   ],
   "mainImplementation": "tiny-causal-lm",
   "advancedSections": [
+    {
+      "id": "ffn-derivatives",
+      "title": "门控前馈网络和两条梯度路径",
+      "lead": "把普通前馈分支换成 SwiGLU，要增加一组上投影。先看非线性如何改变局部导数，再追踪两条相乘的支路。",
+      "body": [
+        "对列向量 \\(x\\)，ReLU FFN 在激活模式固定、没有单元恰好为零的局部区域中，Jacobian 为 \\(W_2\\operatorname{diag}(m)W_1\\)，其中 \\(m\\) 标记打开的隐藏单元。它是若干输出方向与输入检测方向的外积之和，秩至多等于打开的单元数和 \\(D\\) 中的较小者。输入跨过激活边界就换一组方向，因而整体函数不是一个固定低秩矩阵；残差 \\(I+J\\) 还可能满秩。GELU、SiLU 则平滑地改变各个方向的权重。",
+        "GELU 或 SiLU 改变非线性形状；SwiGLU 进一步用两条上投影分支，一条经过 SiLU 后与另一条逐元素相乘，再由下投影返回 D。这里的 gate 通常是连续数值，不是硬开关，也不是对 token 做 Softmax。检查代码时要辨认上投影、门控投影和下投影的顺序，不能把乘法误写为相加。",
+        "普通两层 FFN 忽略偏置约有 \\(2DD_{\\mathrm{ff}}\\) 个参数；三投影 SwiGLU 约有 \\(3DD_{\\mathrm{ff}}\\)。若保持近似参数预算，普通 FFN 用 \\(4D\\) 中间宽度时，SwiGLU 可从约 \\(8D/3\\) 起算，再按硬件对齐取整。实际模型可以选择不同宽度。中间维度、激活函数、是否带偏置以及权重绑定，都应从配置和源码确认，不应仅凭模型名称推断。",
+        "先看一个通道，记门值为 \\(m\\)、内容为 \\(u\\)，输出 \\(y=mu\\)。输入变化时，乘积的一阶变化是 \\(dy=u\\,dm+m\\,du\\)。前一项让门变，后一项让内容变。推广到多个通道时，用对角矩阵表示每个通道各自的乘法。",
+        "SwiGLU 的乘法产生两条梯度路径。令 \\(g=W_gx\\)、\\(u=W_ux\\)，\\(f=W_d[\\operatorname{SiLU}(g)\\odot u]\\)，则 \\(J=W_d[\\operatorname{diag}(u\\odot\\operatorname{SiLU}^{\\prime}(g))W_g+\\operatorname{diag}(\\operatorname{SiLU}(g))W_u]\\)。一项来自门控改变，另一项来自被调制内容改变；漏掉任意一条就不是同一个函数的导数。\\(\\operatorname{SiLU}(g)\\) 可以为负，也不受 \\([0,1]\\) 限制，所以这里的 gate 不是概率分配。"
+      ],
+      "formula": "J_{\\rm SwiGLU}=W_d\\left[\\operatorname{diag}\\!\\left(u\\odot\\operatorname{SiLU}^{\\prime}(g)\\right)W_g+\\operatorname{diag}\\!\\left(\\operatorname{SiLU}(g)\\right)W_u\\right]",
+      "code": "import torch\nimport torch.nn.functional as F\n\ntorch.manual_seed(4)\ndtype = torch.float64\nx = torch.randn(3, dtype=dtype)\nWg, Wu = (torch.randn(5, 3, dtype=dtype) for _ in range(2))\nWd = torch.randn(3, 5, dtype=dtype)\ndef f(v):\n    return Wd @ (F.silu(Wg @ v) * (Wu @ v))\ng, u = Wg @ x, Wu @ x\nsigmoid = g.sigmoid()\nsilu_derivative = sigmoid + g * sigmoid * (1 - sigmoid)\nmanual = Wd @ (torch.diag(u * silu_derivative) @ Wg\n               + torch.diag(F.silu(g)) @ Wu)\nactual = torch.autograd.functional.jacobian(f, x)\ntorch.testing.assert_close(actual, manual)\nprint(\"SwiGLU Jacobian 最大误差:\", (actual - manual).abs().max().item())\n",
+      "codeKind": "runnable",
+      "codeExplanation": "为对应公式，这段使用列向量和 `W@x`；模型处理一批行向量时通常写 `x@W.T`。两项分别计算门控与内容支路的导数，合起来才与 autograd 一致。无偏置只为简化记号，不改变乘积求导的两条路径。"
+    },
+    {
+      "id": "residual-gradients",
+      "title": "归一化位置怎样改变梯度？",
+      "lead": "把分支的所有权重都置零，只看旁路。Pre-LN 把输入原样送到下一层，Post-LN 还要做一次归一化。这条差异也留在了反向传播里。",
+      "body": [
+        "Post-LN 把归一化放在残差相加之后，Pre-LN 把它放在分支内部。二者改变梯度路径和激活尺度，不能在加载已有权重时随意交换。Pre-LN 常用于改善深层优化，但这不意味着任意模型都无需 warm-up，也不证明它在所有设置下更优。比较实现时，还应核对最后是否有一次独立的归一化以及 epsilon 的数值。",
+        "标准 LayerNorm 对每个 token 的通道求均值和方差，再使用可学习的缩放与偏移；它通常不会把其他 token 或其他 Batch 混进去。RMSNorm 使用通道均方根进行缩放，省去均值中心化，标准形式只含缩放参数。两者不是可直接互换的函数。把 `normalized_shape` 错设为包含 T 的维度，会改变归一化范围，也可能破坏因果性：较早位置的统计量可能受到未来 token 影响。",
+        "先把整行特征缩成一个数。对 \\(x+f(n(x))\\) 求导，直接相加的 \\(x\\) 贡献 1，分支贡献 \\(f^\\prime(n(x))n^\\prime(x)\\)。改写为 \\(n(x+f(x))\\) 后，外面的 \\(n^\\prime(x+f(x))\\) 要乘到整个 \\(1+f^\\prime(x)\\) 上。换成向量时，导数成为记录各个输出对各个输入变化率的矩阵，称为 Jacobian。乘法的顺序也要保留。",
+        "设 Norm 的 Jacobian 为 \\(J_N\\)、分支为 \\(J_F\\)。Pre-Norm 局部 Jacobian 是 \\(J_{\\mathrm{pre}}=I+J_FJ_N\\)，Post-Norm 是 \\(J_{\\mathrm{post}}=J_N(I+J_F)\\)，各项在对应的输入位置求值。前者的恒等旁路没有穿过 \\(J_N\\)；后者的全部梯度都经过它。将分支 \\(F\\) 置零时，Pre-Norm 是恒等映射，Post-Norm 仍是 \\(\\operatorname{Norm}(x)\\)，所以两者应使用不同的零分支测试。",
+        "归一化影响哪些方向，已在[LayerNorm 的 Jacobian 推导](#/learn/norm-ffn?section=2)中建立。这里使用其中的结果：标准化会删除共同平移方向，并压缩整体尺度方向。因此是否让恒等旁路穿过归一化，是实际的函数与梯度差别；若包含学习仿射参数，还需将它的逐通道缩放纳入 \\(J_N\\)，不能直接沿用纯标准化的矩阵。",
+        "恒等项也不能保证梯度范数下界：分支导数可能与它抵消。残差流的尺度还取决于 \\(\\operatorname{Cov}(x,F(x))\\)，不能只用“每层加一点”判断多层累积。Pre-Norm 保留了可用路径，但稳定训练仍依赖初始化、深度、分支尺度和优化设置。"
+      ],
+      "formula": "J_{\\rm pre}=I+J_FJ_N,\\qquad J_{\\rm post}=J_N(I+J_F)"
+    },
     {
       "id": "qkv-projections",
       "title": "Q/K/V 投影与学习到的匹配函数",

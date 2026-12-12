@@ -287,7 +287,7 @@
     "number": 13,
     "module": "transformers",
     "title": "注意力机制与按指令读取信息",
-    "subtitle": "围绕注意力机制：MHA、MQA 与 GQA，完成理论推导、PyTorch 实现与面试手撕训练。",
+    "subtitle": "指令改变了左右两个盒子的权重。读出有偏差时，哪个分数该调高？",
     "minutes": 110,
     "tags": [
       "QKV",
@@ -334,7 +334,8 @@
       {
         "title": "注意力的核心公式：一次查询怎样读出信息",
         "body": [
-          "先看一个样本、一个头：\\(Q:[T_q,d_k]\\)，\\(K:[T_k,d_k]\\)，\\(V:[T_k,d_v]\\)。\\(QK^\\top\\) 得到 \\([T_q,T_k]\\) 的打分矩阵：一行是一个查询，一列是一个候选 Key。沿最后一轴做 Softmax，表示每个查询在自己的候选中分配权重。下例不加掩码，\\(M=0\\)。",
+          "式中 \\(S\\) 是每次查询对各个候选的打分，\\(O\\) 是读出结果。先把红盒的分数算出来。设查询为 \\(q=[\\sqrt2,0]\\)，红、蓝两个键分别是 \\([\\ln3,0]\\)、\\([0,1]\\)。逐项相乘再相加，得到 \\(\\sqrt2\\ln3\\) 和 0。每个键有两个坐标，按约定同除以 \\(\\sqrt2\\)，就得到开头用过的 \\([\\ln3,0]\\)。稍后会解释这个除数。",
+          "换一组内容练一次。下例把蓝盒的键排在前面，每个候选现在提供两个数。把不同查询叠成 \\(Q\\)，把候选按行叠成 \\(K\\)，一次矩阵乘法 \\(QK^\\top\\) 就能算出所有点积。每行对应一个查询，每列对应一个候选。",
           "然后用每行权重和对应的 Value 做加权和，得到 \\([T_q,d_v]\\)：输出的行数由 Q 决定，每行内容的宽度由 V 决定。Key 与 Value 在候选轴上一一对应，但数值与特征宽度不必相同。",
           "如果某个查询不能读取某个候选，可在 Softmax 前向这项分数加 \\(-\\infty\\)；其他可见项加零。这样屏蔽项的权重为零，其余权重重新归一化。这个写法假定每行至少有一个可见 Key；全遮蔽行需另定约定。",
           "先手算，再试一题：[只补上单查询的加权读出](#/learn/attention?tab=exercise&lab=single-query-readout)。你只写“怎么用权重读 V”，不用搭建投影层或多头模块。"
@@ -346,7 +347,7 @@
             "src": "/assets/figures/attention-vaswani-figure2.png",
             "alt": "Transformer 原论文 Figure 2：左为缩放点积注意力，Q 与 K 打分、缩放、可选掩码、Softmax 后汇总 V；右为多头注意力。",
             "caption": "先自下而上读左图：Q 与 K 先打分，Scale 对应除以匹配维度的平方根，SoftMax 将分数变成权重，最后用权重汇总 V。Mask 是可选步骤。右图把这一过程并行执行多次，再合并各头。原图：[Vaswani et al., 2017, Figure 2](https://arxiv.org/abs/1706.03762)。",
-            "afterParagraph": 3
+            "afterParagraph": 4
           }
         ],
         "example": {
@@ -357,9 +358,9 @@
             "只交换 Value 而不交换 Key，权重不变但输出改变；若 Key 与 Value 一起交换，最终输出保持不变。"
           ],
           "conclusion": "Q/K 决定权重，V 决定被组合的内容，二者职责可以用干预分开验证。",
-          "afterParagraph": 1
+          "afterParagraph": 2
         },
-        "formula": "\\operatorname{Attention}(Q,K,V)=\\operatorname{softmax}_{\\text{keys}}\\!\\left(\\frac{QK^\\top}{\\sqrt{d_k}}+M\\right)V",
+        "formula": "\\begin{aligned}S&=\\frac{QK^\\top}{\\sqrt{d_k}}+M\\\\O&=\\operatorname{softmax}_{\\text{keys}}(S)V\\end{aligned}",
         "formulaFirst": true,
         "code": "import math\nimport torch\n\nq = torch.tensor([[math.sqrt(2.0), 0.0]], dtype=torch.float64)\nk = q.new_tensor([[0.0, 1.0], [math.log(3.0), 0.0]])\nv = q.new_tensor([[2.0, 0.0], [0.0, 4.0]])\nweights = (q @ k.T / math.sqrt(q.shape[-1])).softmax(dim=-1)\nout = weights @ v\ntorch.testing.assert_close(weights, q.new_tensor([[0.25, 0.75]]))\ntorch.testing.assert_close(out, q.new_tensor([[0.5, 3.0]]))\nprint(weights.tolist(), out.tolist())",
         "codeKind": "runnable",
@@ -404,12 +405,13 @@
       {
         "title": "点积方差与缩放因子",
         "body": [
+          "做一个随机试验。让每个坐标独立地以相同概率取 −1 或 +1。两个坐标相乘仍然等概率取这两个值，均值为 0，方差为 1。四个独立乘积相加，方差变成 4，标准差变成 2。把和除以 2，标准差就回到了 1。",
           "设 \\(q,k\\in\\mathbb R^{d_k}\\) 独立，且坐标对 \\((q_r,k_r)\\) 在不同 \\(r\\) 之间独立；每个分量均为零均值，方差分别为 \\(\\sigma_q^2\\)、\\(\\sigma_k^2\\)。因此 \\(\\mathbb E[q_rk_r]=0\\)，\\(\\operatorname{Var}(q_rk_r)=\\mathbb E[q_r^2]\\mathbb E[k_r^2]=\\sigma_q^2\\sigma_k^2\\)。点积是这些乘积的和，展开方差得到",
-          "\\[\\operatorname{Var}(q^\\top k)=\\sum_r\\operatorname{Var}(q_rk_r)+2\\sum_{r<s}\\operatorname{Cov}(q_rk_r,q_sk_s)=d_k\\sigma_q^2\\sigma_k^2.\\]最后一步使用了不同坐标对的独立性。除以 \\(\\sqrt{d_k}\\) 后，方差变为 \\(\\sigma_q^2\\sigma_k^2\\)；只有这两个方差均为一时才得到单位方差。同一 token 生成的 Q/K 尤其不能无条件认为独立；相关坐标、非零均值或训练后的投影都会改变这个估计。缩放不是对任意输入分布成立的归一化恒等式。",
-          "Softmax 只取决于分数差。把一行分数整体放大，会使其更偏向较大者；如果存在唯一最大值，尺度趋大时就趋向单点分布。下一节的导数包含 \\(a_j(1-a_j)\\) 等项，因此过尖分布中的许多分数梯度会变小。平方根缩放用于控制典型初始化尺度，但不能替代对实际 logits、注意力熵和梯度的观察。",
-          "代码中应按每个头的 Query/Key 宽度缩放，而不是完整模型宽度 D、序列长度 T 或 Value 宽度。若还有温度、可学习尺度或 QK normalization，要把所有缩放合并理解，避免在调用已经内置缩放的 SDPA 前后再重复除一次。数值排查时观察 logits 的分布与每行熵，比只检查注意力输出是否有限更容易识别过尖或过平的权重。"
+          "独立的坐标对之间协方差为 0。因此把点积展开成和时，可以逐项加方差。\\[\\operatorname{Var}(q^\\top k)=\\sum_r\\operatorname{Var}(q_rk_r)=d_k\\sigma_q^2\\sigma_k^2.\\]除以 \\(\\sqrt{d_k}\\) 后，方差变为 \\(\\sigma_q^2\\sigma_k^2\\)。例如两个方差都为 1 时，归一后的方差也等于 1。",
+          "分数差的尺度会影响学习。把 \\([0,1]\\) 放大到 \\([0,10]\\)，第二项的权重从约 0.73 升到约 0.99995。再给第二项加一点分，权重几乎不动。这会怎样影响训练时的梯度？",
+          "代码里的除数取每个头的 Query 和 Key 共有的宽度的平方根。调用内置缩放的 SDPA 时，再除一次就改变了分数。训练中坐标会相关，这个推导只能给出初始尺度的参考。"
         ],
-        "formula": "\\operatorname{Var}\\!\\left(\\frac{q^\\top k}{\\sqrt{d_k}}\\right)=\\sigma_q^2\\sigma_k^2\\quad\\text{在所述独立、零均值和等方差假设下}. ",
+        "formula": "\\operatorname{Var}\\!\\left(\\frac{q^\\top k}{\\sqrt{d_k}}\\right)=\\sigma_q^2\\sigma_k^2",
         "focus": {
           "kind": "常用",
           "title": "缩放维度是每个头的 \\(d_k\\)",
@@ -417,7 +419,28 @@
           "check": "手写实现与 SDPA 对照时只保留一处缩放，给 \\(d_k\\) 和序列长度选择不同数值。"
         },
         "id": "1",
-        "lead": "缩放点积注意力先用 Query 与 Key 的点积打分，再按每头匹配维度的平方根调整尺度。这个缩放用于避免维度增大时典型分数差异过大；它并不保证任意训练状态下分数方差恒定。下面说明推导需要哪些假设。"
+        "lead": "把两个向量的宽度从 1 改成 4，点积里就多了三项。要让不同宽度的头产生相近的分数尺度，为什么要除以 2？"
+      },
+      {
+        "id": "score-gradient",
+        "title": "读出偏右，训练该改哪个分数？",
+        "lead": "回到拿红盒的那一行。目标在 −1，模型读到了 −0.5。把红盒分数增加 0.01，损失大约变多少？",
+        "body": [
+          "固定蓝盒分数为 0，红盒分数记为 \\(z\\)。令红盒权重为 \\(p\\)，则蓝盒权重为 \\(1-p\\)。读出和损失依次为\\[\\begin{aligned}p&=\\frac{e^z}{1+e^z}\\\\o&=-p+(1-p)=1-2p\\\\L&=\\tfrac12(o+1)^2\\end{aligned}\\]代入 \\(z=\\ln3\\)，得到 \\(p=0.75,\\ o=-0.5,\\ L=0.125\\)。",
+          "先看权重。红盒分数同时出现在分子和分母里。按商法则求导，分子中的两项 \\(e^{2z}\\) 恰好相消。\\[\\begin{aligned}\\frac{dp}{dz}&=\\frac{e^z(1+e^z)-e^ze^z}{(1+e^z)^2}\\\\&=\\frac{e^z}{1+e^z}\\frac{1}{1+e^z}=p(1-p)\\end{aligned}\\]",
+          "再看位置。红盒每多占一份权重，蓝盒就少一份。两者的位置差是 −2，所以 \\(do/dp=-2\\)。最后对平方损失求导，得到 \\(dL/do=o+1=0.5\\)。把三段变化率相乘。",
+          "\\[\\begin{aligned}\\frac{dL}{dz}&=\\frac{dL}{do}\\frac{do}{dp}\\frac{dp}{dz}\\\\&=0.5\\times(-2)\\times0.75\\times0.25\\\\&=-0.1875\\end{aligned}\\]负号意味着调高红盒分数能降低损失。增加 0.01 时，预计损失减少约 0.001875。实际训练会把梯度继续传给产生这个分数的查询和键。"
+        ],
+        "code": "from math import exp, log\nblue = 1\ndef loss(z):\n    p = exp(z) / (1 + exp(z))\n    out = -p + (1-p)*blue\n    return (out+1)**2 / 2\n\nz, h = log(3), 0.01\nprint(round(loss(z+h) - loss(z), 6))\nprint(round((loss(z+h) - loss(z-h)) / (2*h), 6))",
+        "codeExplanation": "第一行是这次加分带来的实际损失变化。第二行用两侧损失之差除以距离 2h，近似上面的导数。两个位置都为 −1 时，无论权重如何分配，读出都一样。",
+        "tryIt": {
+          "prompt": "先用左右两次试算估计斜率，再把 blue 改成 −1。两个盒子重合后，调分数还有用吗？",
+          "output": "-0.001863\n-0.187503"
+        },
+        "predict": {
+          "ask": "把红、蓝两个分数一起加 0.01 呢？",
+          "answer": "两个指数都乘上同一个因子，分子分母约掉，读出不变。蓝盒分数的梯度因此是 +0.1875。"
+        }
       },
       {
         "title": "从一个头到多头：为什么要交换 Token 轴和头轴",
@@ -551,13 +574,14 @@
     "level": "P0",
     "knowledgeChecks": [
       {
-        "question": "保持两种颜色的匹配分数不变，只把两件商品的位置对调，红盒的读出会怎样？",
+        "question": "红盒移到 +2，蓝盒在 −1，权重仍是 3/4 和 1/4。读出在哪里？提高红盒分数会让读出往哪边走？",
         "answer": [
-          "权重仍是 3/4 与 1/4，读出从 −0.5 变成 +0.5。整条键值记录一起换序则结果不变。"
+          "读出是 0.75×2+0.25×(−1)=1.25。红盒在当前读出的右边，所以提高它的分数会增大读出。",
+          "进一步求导得到 (2−(−1))×0.75×0.25=0.5625。若两个位置相同，权重仍然会变，读出却不会再变。"
         ],
-        "codeFocus": "只交换 positions，再同时交换两个列表。",
+        "codeFocus": "在红蓝盒试算中只改位置，再小幅提高红盒分数。",
         "acceptance": [
-          "说清权重由谁决定，内容由谁提供。"
+          "区分读出的导数与平方损失的导数。"
         ]
       },
       {

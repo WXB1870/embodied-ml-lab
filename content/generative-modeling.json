@@ -360,7 +360,7 @@
     "number": 24,
     "module": "generative",
     "title": "扩散模型基础：DDPM 目标推导与 DDIM 加速采样",
-    "subtitle": "围绕扩散模型基础：DDPM 目标推导与 DDIM 加速采样，完成理论推导、PyTorch 实现与面试手撕训练。",
+    "subtitle": "把动作 2 加噪到 1，分清训练时的噪声标签、反推的均值和实际采到的动作。",
     "minutes": 75,
     "tags": [
       "DDPM",
@@ -400,80 +400,88 @@
         }
       },
       {
-        "title": "前向加噪、先验与索引约定",
+        "title": "加两次噪，动作还剩多少？",
         "body": [
-          "扩散模型规定一个不含可学习参数的前向过程，逐步衰减干净样本并加入高斯噪声，再学习反向生成。记干净样本为 \\(a\\in\\mathbb R^D\\)；它也可以是展开后的图像或动作块 [H,D_action]，网络仍可建模相应空间或时间结构。扩散步 k 表示噪声等级，与图像位置、Token 序号或机器人执行步不同。从[潜变量与 VAE](#/learn/latent-variable-models?tab=theory)的视角看，整条加噪轨迹构成一组潜变量，这里的前向推断过程通常由固定 Gaussian 核给定。",
-          "贯穿本章代码与后续 Score、Flow Matching 的数据固定为二维条件混合分布：\\(Y\\mid c\\sim\\sum_{j=1}^2w_{cj}\\mathcal N(\\mu_{cj},s_d^2I)\\)，\\(c\\in\\{0,1\\}\\)、\\(s_d=0.28\\)。条件 0 的两个中心为 \\((-1.6,-0.6)\\)、\\((1.6,0.6)\\)，权重为 \\((0.35,0.65)\\)；条件 1 的中心为 \\((-0.6,1.6)\\)、\\((0.6,-1.6)\\)，权重为 \\((0.65,0.35)\\)。选择有解析密度的同一数据，是为了改变生成机制时仍能独立核对目标，绝不意味着几种方法的中间路径相同。",
-          "令 \\(\\beta_k\\) 为每步噪声方差比例，\\(\\alpha_k=1-\\beta_k\\)。采用零起始索引 \\(k=0,\\ldots,K-1\\)：\\(x_0\\) 是第一次加噪后的状态，转移公式的干净边界定义为 \\(x_{-1}=a\\)。这里的 \\(x_0\\) 与文献中常用来表示干净样本的 \\(x_0\\) 含义不同。\\(\\beta\\) 的范围与顺序必须明确，越界会使平方根或方差失去含义。",
-          "反向采样通常从标准高斯出发，因此前向最终分布应足够接近这个起始分布。需要检查最终累计信号系数 \\(\\bar\\alpha_{K-1}\\)；若它仍很大，训练末端还包含明显动作信号，推理起点就与训练分布不同。步数、日程和终端信噪比需要一起记录。"
+          "按本章代码的数组下标编号。干净动作是 \\(x_{-1}=a\\)，第一次加噪得到 \\(x_0\\)，第二次得到 \\(x_1\\)。论文里若把干净数据记为 \\(x_0\\)，读代码时每一级都要相应平移。这里的下标给噪声等级编号，与机器人执行第几个动作无关。",
+          "每一级先选噪声方差 \\(\\beta_k\\)，再令 \\(\\alpha_k=1-\\beta_k\\)。这次两级都取 \\(\\beta=0.2\\)。产生两份相互独立的标准正态噪声 \\(\\xi_0,\\xi_1\\)，于是有\\[\\begin{aligned}x_0&=\\sqrt{0.8}\\,a+\\sqrt{0.2}\\,\\xi_0\\\\x_1&=\\sqrt{0.8}\\,x_0+\\sqrt{0.2}\\,\\xi_1\\end{aligned}\\]",
+          "为什么乘平方根？随机数乘上一个系数，方差就乘上这个系数的平方。想把单位噪声的方差变成 0.2，需要把它乘以 \\(\\sqrt{0.2}\\)。给定上一级以后，下一步就是从下面这个高斯分布中抽样。动作有多个坐标时，\\(I\\) 表示每个坐标各加一份独立噪声。"
         ],
-        "formula": "q(x_k\\mid x_{k-1})=\\mathcal N(\\sqrt{\\alpha_k}x_{k-1},\\beta_k I),\\qquad \\alpha_k=1-\\beta_k",
-        "focus": {
-          "kind": "常用",
-          "title": "先固定噪声等级的索引约定",
-          "explanation": "论文常用 1…K，数组常用 0…K−1；二者混用会影响累计乘积、前一系数与最后一步。",
-          "check": "列出 \\(k=0\\)、k=1、k=K−1 对应的 \\(\\alpha\\)、\\(\\bar\\alpha\\)、前一 \\(\\bar\\alpha\\)，并说明干净端如何表示。"
-        },
+        "formula": "q(x_k\\mid x_{k-1})=\\mathcal N(\\sqrt{\\alpha_k}x_{k-1},\\beta_k I)",
         "id": "0",
-        "lead": "前向加噪是一个预先规定的过程，将干净样本逐步衰减并加入已知随机噪声。噪声等级标记数据被破坏的阶段，而不是机器人执行时刻。先定义这个过程、终端先验和索引，再讨论反向生成。",
+        "lead": "开头的 0.8 和 0.6 从哪里来？把动作 2 连续扰动两次，每次只保留上一级的部分信号。",
         "figures": [
           {
             "src": "/assets/figures/diffusion-definition-v2.svg",
             "alt": "扩散模型固定的前向链从干净样本 a 走向带噪状态，学习的反向链从高斯先验逐步生成数据。",
             "caption": "前向链逐步加噪，反向链逐步生成；训练抽取一个等级拟合噪声，生成从新噪声出发反复更新。机制参考 [Ho et al., Figure 2](https://arxiv.org/abs/2006.11239)。",
-            "afterParagraph": 1,
+            "afterParagraph": 2,
             "width": 1120,
             "height": 530
           }
         ]
       },
       {
-        "title": "为什么可以一步构造任意噪声等级",
+        "title": "把两份噪声合成一份",
         "body": [
-          "设前一级可写为 \\(x_{k-1}=\\sqrt{\\bar\\alpha_{k-1}}\\,a+\\sqrt{1-\\bar\\alpha_{k-1}}\\,\\epsilon'\\)，其中 \\(\\epsilon'\\) 为标准高斯。代入 \\(x_k=\\sqrt{\\alpha_k}\\,x_{k-1}+\\sqrt{\\beta_k}\\,\\xi\\)，且 \\(\\xi\\) 与 \\(\\epsilon'\\) 独立，得到信号系数 \\(\\sqrt{\\alpha_k\\bar\\alpha_{k-1}}\\)。两个噪声项的方差相加为 \\(\\alpha_k(1-\\bar\\alpha_{k-1})+\\beta_k=1-\\alpha_k\\bar\\alpha_{k-1}\\)。从干净边界 \\(\\bar\\alpha_{-1}=1\\) 归纳，得到 \\(\\bar\\alpha_k=\\prod_{j=0}^k\\alpha_j\\) 以及 \\(q(x_k\\mid a)=\\mathcal N\\!\\left(\\sqrt{\\bar\\alpha_k}\\,a,(1-\\bar\\alpha_k)I\\right)\\)。因此训练时可以直接抽一个噪声等级构造 \\(x_k\\)，无需实际模拟整条前向链。",
-          "对 [B,H,D] 动作块，可以给每个样本采一个 k:[B]，查表得到 \\(\\bar\\alpha\\):[B]，再变成 [B,1,1] 广播。若不增加这两个单例轴，在 B 恰好等于 D 时，错误代码可能沿动作维广播而没有报错。需要用 B、H、D 不相等的样例验证，不能只测试形状凑巧相同的方阵。",
-          "噪声 \\(\\epsilon\\) 与干净动作 a 的配对、所采等级 k，共同决定训练目标。计算 \\(x_k\\) 之后重新采一份 \\(\\epsilon\\) 当标签，会破坏同一个前向样本的关系。固定随机三元组并做端点检查，是排查这一类错误的有效方法。\\(\\bar\\alpha=1\\) 应还原干净动作，\\(\\bar\\alpha=0\\) 应只剩噪声；内部调度器不一定实际包含这两个端点，但测试公式时可以检查。"
+          "把第一行的 \\(x_0\\) 代入第二行。原动作被乘了两次 \\(\\sqrt{0.8}\\)，第一份噪声又衰减了一次，第二份噪声刚刚加入。\\[x_1=0.8a+\\underbrace{0.4\\,\\xi_0+\\sqrt{0.2}\\,\\xi_1}_{\\text{两次加噪的总影响}}.\\]",
+          "独立高斯变量的和仍然是高斯变量。两项均值都是 0，方差相加得到 \\(0.4^2+0.2=0.36\\)，标准差就是 0.6。把括号里的和除以 0.6，得到一份标准正态噪声 \\(\\epsilon\\)。这就是开头的 \\(x_1=0.8a+0.6\\epsilon\\)。",
+          "换成任意一级，把截至上一级的信号系数的平方记为 \\(\\bar\\alpha_{k-1}\\)。再走一步，信号项的系数平方乘上 \\(\\alpha_k\\)，噪声方差则变成\\[\\alpha_k(1-\\bar\\alpha_{k-1})+\\beta_k=1-\\alpha_k\\bar\\alpha_{k-1}.\\]从干净端的 \\(\\bar\\alpha_{-1}=1\\) 开始，反复相乘就得到下式，其中 \\(\\epsilon\\) 服从标准正态分布。",
+          "训练只需要给定动作和等级时的带噪样本，所以可以直接抽一份新噪声。这样能得到相同的分布。若要逐个数值复现一条走过的路径，就得使用那条路径合成的噪声。"
         ],
-        "formula": "x_k=\\sqrt{\\bar\\alpha_k}\\,a+\\sqrt{1-\\bar\\alpha_k}\\,\\varepsilon,\\qquad \\bar\\alpha_k=\\prod_{j=0}^{k}(1-\\beta_j)",
-        "example": {
-          "title": "同一二维样本经过两级加噪",
-          "steps": [
-            "取 \\(\\beta_0=\\beta_1=0.2\\)，则 \\(\\alpha_0=\\alpha_1=0.8\\)，累计系数 \\(\\bar\\alpha_1=0.64\\)。",
-            "从条件 0 的一个分量中心取确定性探针 \\(a=(1.6,0.6)\\)，噪声取 \\(\\epsilon=(-1,2)\\)。直接构造 \\(x_1=\\sqrt{0.64}a+\\sqrt{0.36}\\epsilon=(0.68,1.68)\\)。",
-            "训练网络读取 \\(x_1,k=1,c=0\\)，预测这份隐藏噪声 \\(\\epsilon\\)。将单步 \\(\\alpha_1=0.8\\) 误作累计系数，会构造不同的中间分布。"
-          ],
-          "conclusion": "这对固定向量随后用于恢复干净值；训练时仍抽取新的数据、噪声与等级。",
-          "afterParagraph": 1
-        },
+        "formula": "\\begin{aligned}\\bar\\alpha_k&=\\prod_{j=0}^{k}(1-\\beta_j)\\\\x_k&=\\sqrt{\\bar\\alpha_k}\\,a+\\sqrt{1-\\bar\\alpha_k}\\,\\epsilon\\end{aligned}",
         "id": "1",
-        "lead": "累计信号系数记录经过多级加噪后仍保留多少原始信号。高斯转移的组合允许直接构造任意等级的带噪样本，无需逐步模拟整个前向链。下面推导这项捷径，再跟踪同一二维探针。"
-      },
-      {
-        "title": "噪声回归目标与条件的作用",
-        "body": [
-          "常见训练目标是预测构造 \\(x_k\\) 时用到的 \\(\\epsilon\\)，并最小化预测与真实噪声之间的平方误差。网络输入包括 \\(x_k\\)、等级 k 及观测条件 c。只给 \\(x_k\\) 不给 k，会让同一个数值在不同信噪比下需要不同解释；只给 k 不给 c，则无法根据图像、状态或指令选择条件动作分布。采样时进一步调节条件作用的 [Classifier-Free Guidance（CFG）](#/learn/conditioning-fusion?tab=theory&section=6)，需要训练支持空条件路径；本章先采用单次条件预测。",
-          "固定 \\(x_k\\)、k、c 时，可能有多组干净动作与噪声产生同一个中间状态。MSE 最优预测是 \\(\\mathbb E[\\epsilon\\mid x_k,k,c]\\)，不是逐个记住所有隐藏配对的那一份噪声。因此持续重采样下的损失不一定趋于零，不能看到非零训练误差就认定训练管线有问题。固定有限三元组的最小过拟合测试与真实随机训练目标是两种实验。",
-          "原始变分目标可导出不同等级的权重，常用简化噪声 MSE 是具体选择；完整来源在后文[回看训练目标](#/learn/diffusion?section=variational-objective)中推导。改变等级采样分布或时间权重，会改变有限模型更关注的区域；比较实验应记录这些设定。动作有效位、各维尺度与归约方式同样参与目标定义，只报告一个总噪声 MSE 可能掩盖关键动作维或某个噪声区间失效。",
-          "在这份混合数据上，`oracle_noise` 可以显式计算 \\(\\mathbb E[\\epsilon\\mid x_k,k,c]\\)，因此完整训练示例同时报告“网络对采样噪声的误差”和“网络对解析最优预测的误差”。两者分别包含不同误差来源；前者不应被要求降到零。解析计算及与速度场的转换见 [同一二维分布上的两条路径](#/learn/score-sde?tab=theory&section=shared-mixture)。"
-        ],
-        "formula": "L_\\epsilon=\\mathbb E_{a,c,k,\\varepsilon}\\big[\\|\\varepsilon_\\theta(x_k,k,c)-\\varepsilon\\|^2\\big]",
-        "focus": {
-          "kind": "易错",
-          "title": "把随机噪声回归的残余误差当作必然欠拟合",
-          "explanation": "中间状态可能对应多个隐藏端点配对，条件方差构成不可消除的回归误差。",
-          "check": "分别检查固定三元组拟合和重采样验证，并按噪声等级分桶报告误差。"
+        "lead": "训练时可以直接抽第 100 级的样本，不必从第 0 级一路算过去。先把上面两行合成一行，就能看出这个捷径凭什么成立。",
+        "code": "from math import sqrt\na = 2\nn0, n1 = 0, -0.6/sqrt(0.2)\nx0 = sqrt(0.8)*a + sqrt(0.2)*n0\nx1 = sqrt(0.8)*x0 + sqrt(0.2)*n1\neps = (0.4*n0 + sqrt(0.2)*n1)/0.6\ndirect = 0.8*a + 0.6*eps\nprint(round(x0, 5), round(x1, 5))\nprint(round(eps, 5), round(direct, 5))",
+        "codeExplanation": "为方便验算，特意选了两份噪声，使合成结果等于 −1。第一行打印途中经过的 x₀ 和终点 x₁。第二行打印合成噪声和一步计算的终点。记录 x₀≈1.78885，反向走时还会用到它。",
+        "tryIt": {
+          "prompt": "先固定两次抽样，把同一个动作分别算两次和一次。改动第一份噪声，两种算法还会相等吗？",
+          "output": "1.78885 1.0\n-1.0 1.0"
         },
-        "id": "2",
-        "lead": "噪声回归是让网络从带噪状态、噪声等级和可用条件，预测构造该状态时加入的噪声。训练端知道这份噪声，所以可以建立监督；推理端再用预测构造反向更新。先认识这个输入输出任务，再解释其概率依据。"
+        "predict": {
+          "ask": "训练时已经用 ε 生成了带噪输入。再抽一个独立噪声作为标签，模型会学到什么？",
+          "answer": "新标签独立于输入，条件均值恒为 0。平方误差下，输出全零就已经最优。"
+        }
       },
       {
-        "title": "反向一步的均值、方差与最后一步",
+        "title": "同一个输入有两个标签，预测哪个？",
         "body": [
-          "在 epsilon 参数化的标准 DDPM 形式中，反向均值由当前 \\(x_k\\) 与预测噪声组成：\\(\\mu_\\theta=\\frac{1}{\\sqrt{\\alpha_k}}\\left[x_k-\\frac{\\beta_k\\hat\\epsilon}{\\sqrt{1-\\bar\\alpha_k}}\\right]\\)。若采用前向后验方差，\\(\\tilde\\beta_k=\\frac{\\beta_k(1-\\bar\\alpha_{k-1})}{1-\\bar\\alpha_k}\\)。以下采用这一方差选择，其他实现还可能使用不同固定方差或学习方差，不能仅凭“DDPM”名称假设完全相同。 均值与方差的来源将在后文[给定干净样本的高斯后验](#/learn/diffusion?section=posterior-derivation)中推导，先把它们接成一次完整生成更新。",
-          "随后从 \\(\\mu_\\theta+\\sqrt{\\tilde\\beta_k}\\,z\\) 得到下一个状态，其中 z 是新的标准高斯噪声；它不是训练时的那份 \\(\\epsilon\\)，也不是网络输出。对于数组的最后生成一步 \\(k=0\\)，把前一累计系数视为 1，后验方差为零，直接返回均值，不再添加噪声。若在这一点仍加随机项，得到的是被重新污染的终端输出。",
-          "需要同时核对平方根、累计乘积和边界索引。把 \\(\\tilde\\beta\\) 当标准差直接乘 z，会把方差缩小一次；读取数组 [-1] 来表示干净端，会错误取到最高噪声端。最后一步应写成明确分支，并用任意巨大 noise 输入验证其结果完全不受影响。"
+          "先假设这两条记录各出现一次。网络只能给出同一个预测 \\(u\\)。选择 −1 能完全答对第一条，却会让第二条的平方误差等于 1。两条平均误差是 0.5。",
+          "写出任意预测的平均误差，展开再配方。\\[\\begin{aligned}L(u)&=\\frac{(u+1)^2+u^2}{2}\\\\&=u^2+u+\\tfrac12\\\\&=(u+\\tfrac12)^2+\\tfrac14\\end{aligned}\\]取 \\(u=-0.5\\) 时，平均误差最低，仍有 0.25。若第一条出现三次、第二条出现一次，最优预测就变成 −0.75。",
+          "一般地，在相同的带噪输入 \\(x_k\\)、等级 \\(k\\) 和观测条件 \\(c\\) 下，把可能的噪声按出现概率平均，就得到平方误差下的最优预测 \\(\\mathbb E[\\epsilon\\mid x_k,k,c]\\)。相机如果能把两种情况区分开，网络就能按画面分别作答。",
+          "训练时，每条记录都用生成它的那份噪声作标签。生成时，网络只能交出估计值。下一步需要弄清楚，拿到这个估计以后，是直接结束，还是还能算出上一级的分布？"
         ],
-        "formula": "\\mu_\\theta=\\frac1{\\sqrt{\\alpha_k}}\\left(x_k-\\frac{\\beta_k}{\\sqrt{1-\\bar\\alpha_k}}\\hat\\varepsilon\\right),\\quad \\tilde\\beta_k=\\beta_k\\frac{1-\\bar\\alpha_{k-1}}{1-\\bar\\alpha_k},\\quad \\bar\\alpha_{-1}=1",
+        "formula": "L_\\epsilon=\\mathbb E\\big[\\|\\epsilon_\\theta(x_k,k,c)-\\epsilon\\|^2\\big]",
+        "id": "2",
+        "lead": "把开头的两种解释各写成一条训练记录。假定观测和噪声等级也相同，网络每次看见的都是 1，却有时要回答 −1，有时要回答 0。",
+        "predict": {
+          "ask": "两种解释等可能时，用最优噪声预测 −0.5 反解出的动作是多少？",
+          "answer": "(1+0.6×0.5)/0.8=1.625，恰好是 2 和 1.25 的均值。直接输出这个均值可能落在两条路线中间。"
+        }
+      },
+      {
+        "id": "one-step-posterior",
+        "title": "知道起点和终点，能倒推出中间那一步吗？",
+        "lead": "暂时把训练记录里的答案也给你。动作从 2 出发，走两步到达 1。第一次加噪后的数记作 u，哪些 u 更可能？",
+        "body": [
+          "第一条线索来自起点。按第一次加噪的规则，\\(u\\) 应当靠近 \\(\\sqrt{0.8}\\times2\\)。第二条线索来自终点。如果中间值是 \\(u\\)，第二步的结果应当靠近 \\(\\sqrt{0.8}\\,u\\)，而实际看到了 1。",
+          "令 \\(b=\\sqrt{0.8}\\)。两步的噪声方差都是 0.2。根据贝叶斯公式，给定两端时，某个 \\(u\\) 的密度与“第一步到这里的密度”乘以“从这里到终点的密度”成正比。高斯密度相乘，指数里的两个平方误差相加，记这个和为 \\(E(u)\\)。下式用 \\(q(u\\mid1,2)\\) 简写给定终点 1 和起点 2 时的密度。\\[\\begin{aligned}E(u)&=(u-2b)^2+(1-bu)^2\\\\q(u\\mid1,2)&\\propto\\exp\\left(-\\frac{E(u)}{2\\times0.2}\\right)\\end{aligned}\\]",
+          "展开分子。第一项贡献 \\(u^2-4bu+4b^2\\)，第二项贡献 \\(b^2u^2-2bu+1\\)。合并并配方，和 \\(u\\) 无关的部分用常数 \\(C,C^\\prime\\) 代替。\\[1.8u^2-6bu+C=1.8\\left(u-\\frac{3b}{1.8}\\right)^2+C^\\prime.\\]",
+          "对照高斯指数 \\(-(u-\\mu)^2/(2\\sigma^2)\\)，读出均值 \\(\\mu=3b/1.8\\approx1.49071\\)，方差 \\(\\sigma^2=0.2/1.8=1/9\\)，标准差为 \\(1/3\\)。前向那条记录经过的是 1.78885。即使知道两端，也有很多中间值可以连接它们。"
+        ],
+        "predict": {
+          "ask": "如果把两步的噪声都固定为原来那两份，还会有不确定性吗？",
+          "answer": "知道两份噪声就能按前向算式重放原路径。这里给定的只有两个端点，所以中间状态仍有一个分布。"
+        }
+      },
+      {
+        "title": "生成时不知道干净动作，怎样算这一步？",
+        "body": [
+          "把配方里的 2 换成任意动作 \\(a\\)，把 1 换成 \\(x_1\\)。一次项变成 \\(-2b(a+x_1)u\\)，均值就是 \\(b(a+x_1)/1.8\\)。再用网络的噪声预测估计动作，得到 \\(\\hat a=(x_1-0.6\\hat\\epsilon)/0.8\\)。",
+          "把估计代回均值。因为 \\(b^2=0.8\\)，分子里的两项可以合并为\\[\\begin{aligned}\\mu_\\theta&=\\frac{b}{1.8}\\left(\\frac{x_1-0.6\\hat\\epsilon}{0.8}+x_1\\right)\\\\&=\\frac{1}{\\sqrt{0.8}}\\left(x_1-\\frac{0.2}{0.6}\\hat\\epsilon\\right)\\end{aligned}\\]下面的一般公式把 0.2 换成单步方差，把 0.6 换成累计噪声标准差。[任意等级的配方过程](#/learn/diffusion?section=posterior-derivation)保留在进阶部分。",
+          "本例采用 DDPM 的一种固定方差选择，沿用给定干净动作时算出的后验方差。真实动作未知时还有额外的不确定性，这个高斯转移只是模型的近似。按 \\(x_{k-1}=\\mu_\\theta+\\sqrt{\\tilde\\beta_k}\\,z\\) 采样，\\(z\\) 是新抽的标准正态数。",
+          "先假设网络碰巧答对了训练标签 −1。均值仍是 1.49071。若新抽到 \\(z=1\\)，就向上移动一个标准差，得到 1.82405。再从第 0 级走到干净端时，\\(\\bar\\alpha_{-1}=1\\)，方差为零，最后一步无需加噪。"
+        ],
+        "formula": "\\begin{aligned}\\mu_\\theta&=\\frac1{\\sqrt{\\alpha_k}}\\left(x_k-\\frac{\\beta_k}{\\sqrt{1-\\bar\\alpha_k}}\\hat\\epsilon\\right)\\\\\\tilde\\beta_k&=\\beta_k\\frac{1-\\bar\\alpha_{k-1}}{1-\\bar\\alpha_k},\\quad \\bar\\alpha_{-1}=1\\end{aligned}",
         "focus": {
           "kind": "易错",
           "title": "把上一等级的数组索引写成无条件 k−1",
@@ -481,33 +489,41 @@
           "check": "分别测试 \\(k=0\\) 与 k>0：前者应忽略 noise，后者在给定噪声与系数后应有可手算结果。"
         },
         "id": "5",
-        "lead": "反向转移是从当前噪声等级采到前一级状态的条件分布，包含预测均值和采样方差。DDPM 的一次生成更新据此组合当前状态、网络预测与新噪声。最后一步的边界也属于这个分布定义。"
+        "lead": "上一步算出均值时用到了真实动作 2。现在把它藏起来，只留下当前值 1 和网络预测的噪声。",
+        "code": "from math import sqrt\nx, eps_hat, z = 1, -1, 1\nalpha, previous = 0.8, 0.8\nbeta, cumulative = 1-alpha, previous*alpha\na_hat = (x-sqrt(1-cumulative)*eps_hat)/sqrt(cumulative)\nmean = (x-beta*eps_hat/sqrt(1-cumulative))/sqrt(alpha)\nvariance = beta*(1-previous)/(1-cumulative)\nsample = mean + sqrt(variance)*z\nprint(round(a_hat, 5), round(mean, 5))\nprint(round(sqrt(variance), 5), round(sample, 5))",
+        "codeExplanation": "第一行是干净动作估计和上一级均值。第二行是标准差和实际采样值。估计噪声来自网络，新随机数 z 只在采样时加入。把 previous 设为 1 可单独检查最后一步是否忽略 z。",
+        "tryIt": {
+          "prompt": "把 eps_hat 改成 −0.5，再单独把 z 改成 0。哪一个改变均值，哪一个只改变抽样结果？",
+          "output": "2.0 1.49071\n0.33333 1.82405"
+        }
       },
       {
-        "title": "采样日程不能任意删步",
+        "title": "想少算几步，能直接跳过一次更新吗？",
         "body": [
-          "推理从最高噪声状态出发，按所选反向日程逐步更新，条件 c 通常在这一动作块的生成期间保持固定。前面给出的一步公式对应特定相邻等级；如果只保留每十个训练等级，却继续使用相邻等级的 \\(\\beta\\) 和 \\(\\tilde\\beta\\)，并没有正确实现跳步采样。减少步数需要采用与间隔一致的系数或对应采样算法。",
-          "DDIM、不同 ODE/SDE 采样器以及蒸馏模型提供不同速度与误差取舍，它们不是在 for 循环里简单改 range 就等价。比较时除步数外，还需记录网络调用次数、实际延迟、噪声随机性和任务成功率。固定初始噪声只固定了起点；随机 DDPM 的中间噪声也必须固定，才能获得可重复对照。",
-          "采样通常使用 eval 和 no_grad，避免 Dropout 或梯度图带来额外变化及内存开销，但两者处理不同问题。模型架构里若含需要模式切换的模块，只有 no_grad 并不能切换其行为。任何采样优化都应先通过公式和数值对照，再到真实条件上评估生成质量。"
+          "原因很具体。刚才的均值指向 \\(x_0\\)，这个等级还有方差 0.2 的前向噪声。要直接到达干净动作，目标等级应为 \\(-1\\)。改变目的地以后，转移的系数也要跟着变。",
+          "训练时的噪声日程规定每一级有多脏。推理时的采样网格决定实际访问哪些等级。刚才用两步说明算法，终点仍保留 0.8 倍的原始动作。真实生成若从标准正态噪声开始，通常要让末端的 \\(\\bar\\alpha\\) 足够小，使训练和生成的起点接近。",
+          "下一节将直接指定目标等级。比较快慢时，同样固定模型、初始噪声和观测条件，记录网络调用次数、实际延迟和任务成功率。"
         ],
         "id": "6",
-        "lead": "训练噪声日程规定各等级的数据分布，采样网格规定推理选择哪些等级与跨度。跳过中间等级会改变所需转移，不能只删循环而沿用相邻系数。下面先区分这两份日程，再介绍跨等级更新。"
+        "lead": "假定只剩一次调用网络的机会。用刚算出的 1.49071 当作干净动作，即使噪声预测完全正确，也到不了答案 2。"
       },
       {
-        "title": "确定性 DDIM 的非相邻步更新",
+        "title": "DDIM 如何直接指定目的地？",
         "body": [
-          "确定性 DDIM 对应 \\(\\eta=0\\)。设当前噪声等级为 t，目标等级 s 更接近干净端点；使用累计系数 \\(\\bar\\alpha\\)，而不是某个相邻步的 \\(\\alpha\\) 或 \\(\\beta\\)。对常见的前向加噪索引，\\(s<t\\) 对应 \\(\\bar\\alpha_s>\\bar\\alpha_t\\)。先由当前噪声预测恢复干净动作估计，再用目标累计系数重组这个估计和同一份预测噪声，就可以直接到达一个非相邻等级。",
-          "下面公式假设模型输出 \\(\\epsilon\\)，且不对干净动作估计做裁剪、动态阈值或投影，也不注入额外随机噪声。若模型输出干净动作或 v，需要先按前文关系转换，不能直接代入 \\(\\epsilon\\) 的位置。\\(\\bar\\alpha_t\\) 必须大于零；\\(\\bar\\alpha_s=1\\) 是干净端点，此时返回干净动作估计。相同累计系数对应恒等更新，可以用于检查实现。",
-          "对 \\(0<\\bar\\alpha_t\\le\\bar\\alpha_s\\le1\\) 且 \\(\\bar\\alpha_t<1\\) 的带噪起点，更一般的 DDIM 更新可加入标准差 \\(\\rho_{t\\to s}=\\eta\\sqrt{\\frac{1-\\bar\\alpha_s}{1-\\bar\\alpha_t}}\\sqrt{1-\\frac{\\bar\\alpha_t}{\\bar\\alpha_s}}\\)：\\(x_s=\\sqrt{\\bar\\alpha_s}\\,\\hat a+\\sqrt{1-\\bar\\alpha_s-\\rho^2}\\,\\hat\\epsilon+\\rho z\\)，其中 z 是新抽的单位高斯，\\(0\\le\\eta\\le1\\)。\\(\\eta=0\\) 恢复下面的确定性公式；\\(\\eta=1\\) 且 s 是相邻前一等级时，\\(\\rho^2\\) 等于前向后验方差，均值也可化简成相应 DDPM 均值。这种联系依赖同一累计系数、epsilon 参数化和未额外裁剪的设置。",
-          "采样时要在所选日程的每个当前等级重新计算模型输出，再使用该步的两个累计系数更新。固定初始噪声、条件和确定性的模型计算后，\\(\\eta=0\\) 的过程是确定的；减少步数仍可能放大模型预测误差。它不能被解释为把相邻 DDPM 公式中的索引直接跳过，也不保证任意少的步数具有相同的生成质量。",
-          "代码用已知干净动作和噪声构造一个 oracle：只要 \\(\\epsilon\\) 预测准确，跨步结果就应落在由这两者定义的目标噪声等级。它验证公式、方向及端点约定，不验证神经网络是否学会了正确的条件分布。实际调度器若启用了裁剪等选项，还需要检查其噪声重计算约定。",
-          "我们已经能把一条路线逐渐加噪，也能从噪声逐步往回走。能不能用一个更短的随机向量表示“走哪边”，然后一次解码出路线？"
+          "第一步算 \\(\\hat a=(1-0.6\\times(-1))/0.8=2\\)。第二步选目的地。要去第 0 级，按该级的信号与噪声系数组合，得到 \\(\\sqrt{0.8}\\times2+\\sqrt{0.2}\\times(-1)\\approx1.34164\\)。要直接去干净端，系数变成 1 和 0，得到 2。",
+          "1.34164 和前面的 1.49071 分别来自两种不同的更新规则。即使把 DDPM 新抽的 z 设为 0，得到的也是 DDPM 均值。确定性 DDIM 还改变了旧噪声的系数。",
+          "下式中 \\(t\\) 表示当前等级，\\(s\\) 表示要去的等级，\\(s<t\\)，因此 \\(0<\\bar\\alpha_t\\le\\bar\\alpha_s\\le1\\)。这里使用预测噪声的网络，取 \\(\\eta=0\\)，不裁剪动作。实际多步生成时，每到一个新等级都要用新的输入重新预测噪声。跨大步时，预测偏差可能直接影响最后的动作。",
+          "能否用一个更短的随机向量表示“走哪边”，然后一次解码出路线？下一课将用[变分自编码器](#/learn/vae)试一次。"
         ],
-        "formula": "\\hat a=\\frac{x_t-\\sqrt{1-\\bar\\alpha_t}\\,\\hat\\epsilon_\\theta(x_t,t,c)}{\\sqrt{\\bar\\alpha_t}},\\qquad x_s=\\sqrt{\\bar\\alpha_s}\\,\\hat a+\\sqrt{1-\\bar\\alpha_s}\\,\\hat\\epsilon_\\theta(x_t,t,c),\\qquad 0<\\bar\\alpha_t\\le\\bar\\alpha_s\\le1\\quad(\\eta=0).",
-        "code": "import math\nimport torch\n\n\ndef ddim_step(x_t, eps_hat, alpha_bar_t, alpha_bar_s):\n    \"\"\"eta=0；epsilon 参数化；累计系数是标量；不做裁剪或额外加噪。\"\"\"\n    if x_t.shape != eps_hat.shape:\n        raise ValueError(\"x_t and eps_hat must have the same shape\")\n    if not x_t.is_floating_point() or x_t.dtype != eps_hat.dtype or x_t.device != eps_hat.device:\n        raise ValueError(\"inputs must share a floating dtype and device\")\n    at, as_ = float(alpha_bar_t), float(alpha_bar_s)\n    if not (math.isfinite(at) and math.isfinite(as_) and 0.0 < at <= as_ <= 1.0):\n        raise ValueError(\"require 0 < alpha_bar_t <= alpha_bar_s <= 1\")\n    # sqrt 使用同一设备和精度；alpha_bar_t=0 不允许除法恢复干净动作。\n    at = x_t.new_tensor(at)\n    as_ = x_t.new_tensor(as_)\n    clean_hat = (x_t - (1 - at).sqrt() * eps_hat) / at.sqrt()\n    return as_.sqrt() * clean_hat + (1 - as_).sqrt() * eps_hat\n\n\n# Oracle 验证：已知干净动作与噪声，检查跨步公式能否恢复同一条路径。\nclean = torch.tensor([[-0.8, 0.2], [0.5, 1.1]], dtype=torch.float64)\nnoise = torch.tensor([[0.3, -0.7], [1.2, -0.4]], dtype=torch.float64)\nat, as_ = 0.16, 0.64\nx_t = math.sqrt(at) * clean + math.sqrt(1 - at) * noise\nexpected_s = math.sqrt(as_) * clean + math.sqrt(1 - as_) * noise\nx_s = ddim_step(x_t, noise, at, as_)\ntorch.testing.assert_close(x_s, expected_s, rtol=1e-12, atol=1e-12)\n# 干净端点 alpha_bar_s=1；相同系数对应恒等更新。\ntorch.testing.assert_close(ddim_step(x_t, noise, at, 1.0), clean, rtol=1e-12, atol=1e-12)\ntorch.testing.assert_close(ddim_step(x_t, noise, at, at), x_t, rtol=1e-12, atol=1e-12)\nfor bad_at, bad_as in [(0.0, 0.64), (0.64, 0.16), (0.16, 1.1)]:\n    try:\n        ddim_step(x_t, noise, bad_at, bad_as)\n        raise AssertionError(\"invalid coefficients were accepted\")\n    except ValueError:\n        pass\nprint(\"DDIM checks passed; max error:\", (x_s - expected_s).abs().max().item())\n",
-        "codeExplanation": "ddim_step 只负责 \\(\\eta=0\\) 的单步代数更新，输入的 alpha_bar_t 与 alpha_bar_s 是累计系数。Oracle 检查跨越非相邻噪声等级、到达干净端点、恒等更新及非法系数；容差采用 float64 精度。真实采样循环中，eps_hat 应由模型使用当前 \\(x_t\\)、当前时间与条件重新预测。",
+        "formula": "\\begin{aligned}\\hat\\epsilon&=\\epsilon_\\theta(x_t,t,c)\\\\\\hat a&=\\frac{x_t-\\sqrt{1-\\bar\\alpha_t}\\,\\hat\\epsilon}{\\sqrt{\\bar\\alpha_t}}\\\\x_s&=\\sqrt{\\bar\\alpha_s}\\,\\hat a+\\sqrt{1-\\bar\\alpha_s}\\,\\hat\\epsilon\\end{aligned}",
         "id": "added-0",
-        "lead": "DDIM 是一类与扩散噪声预测配套的采样构造，确定性版本在给定初始噪声后不再每步加入新随机量。它通过干净样本估计重新组合目标等级状态，因此可以明确处理非相邻等级。下面核对两端系数。"
+        "lead": "还是从 1 出发，仍然预测噪声为 −1。确定性 DDIM 先估计干净动作，再用同一个噪声方向，把它放到指定的噪声等级。",
+        "code": "from math import sqrt\nx, eps_hat, z = 1, -1, 0\na_hat = (x-0.6*eps_hat)/0.8\nddpm = (x-0.2*eps_hat/0.6)/sqrt(0.8) + z/3\nprint(\"DDPM\", round(ddpm, 5))\nfor alpha_bar in [0.8, 1]:\n    out = sqrt(alpha_bar)*a_hat + sqrt(1-alpha_bar)*eps_hat\n    print(\"DDIM\", round(out, 5))",
+        "codeExplanation": "前两行都去第 0 级，最后一行直达干净端。预测改成 −0.5 后，最后得到 1.625。这里让 z 固定为 0 是为了单独比较 DDPM 的均值，正常随机采样时还要抽一份新噪声。",
+        "tryIt": {
+          "prompt": "把 eps_hat 改成 −0.5，观察快进到干净端时的动作偏差。只改变 z 会影响哪一行？",
+          "output": "DDPM 1.49071\nDDIM 1.34164\nDDIM 2.0"
+        }
       }
     ],
     "shapes": [
@@ -656,15 +672,14 @@
     ],
     "knowledgeChecks": [
       {
-        "question": "同一个网络输出 [B,H,D]，为什么 epsilon 预测、干净动作预测和 Flow Matching 速度不能直接互换？",
+        "question": "已知带噪动作是 1，信号和噪声系数为 0.8 和 0.6。一个网络输出 0.5。它若预测噪声，干净动作估计是多少？若直接预测动作呢？能直接当成 Flow Matching 速度用吗？",
         "answer": [
-          "形状相同只说明元素数量一致，没有说明数值代表什么。epsilon 模型监督的是此次加噪使用的标准高斯噪声；干净动作模型监督动作本身；Flow Matching 的速度目标由所选概率路径及时间方向定义。它们的量纲、时间依赖和换算公式不同。",
-          "应从训练 loss 的 target 追到模型输出，再核对采样器如何使用该输出。用已知干净动作和固定噪声构造一个可手算样本，检查一次更新及端点。仅修改配置字段而不匹配训练参数化，可能不会触发 shape 错误，却会破坏采样。"
+          "噪声预测时，先减去 0.6×0.5，再除以 0.8，得到 0.875。若训练标签就是干净动作，估计值直接为 0.5。",
+          "Flow Matching 要预测所选路径和时间方向下的速度。形状相同无法确定信号含义。先查训练目标，再查采样器对输出做了什么转换。"
         ],
-        "codeFocus": "NoisePredictor 的噪声 MSE、oracle_noise 的条件均值与 ddpm_reverse_step 的反向均值公式。",
+        "codeFocus": "把 0.875 和噪声 0.5 放回前向式，确认恢复到 1。",
         "acceptance": [
-          "分别说明三种输出语义。",
-          "提出固定噪声的单步一致性检查。"
+          "给出两个数值，并说明为什么速度需要另行定义。"
         ]
       },
       {
@@ -712,6 +727,47 @@
     ],
     "lead": "保留两条绕行路线，换一种造训练题的方法。把一条示范弄脏，告诉网络噪声等级，请它估计混进来的噪声。训练能看到干净示范，生成从一团噪声开始，中间怎样接起来？",
     "advancedSections": [
+      {
+        "id": "ddim-checks",
+        "title": "跨级更新的端点测试",
+        "lead": "给程序一份已知的噪声，让它分别走到中间等级和干净端。两个目标都可以直接从原始数据算出，便于检查下标和系数。",
+        "body": [
+          "代码用已知干净动作和噪声构造一个 oracle：只要 \\(\\epsilon\\) 预测准确，跨步结果就应落在由这两者定义的目标噪声等级。它验证公式、方向及端点约定，不验证神经网络是否学会了正确的条件分布。实际调度器若启用了裁剪等选项，还需要检查其噪声重计算约定。"
+        ],
+        "code": "import math\nimport torch\n\n\ndef ddim_step(x_t, eps_hat, alpha_bar_t, alpha_bar_s):\n    \"\"\"eta=0；epsilon 参数化；累计系数是标量；不做裁剪或额外加噪。\"\"\"\n    if x_t.shape != eps_hat.shape:\n        raise ValueError(\"x_t and eps_hat must have the same shape\")\n    if not x_t.is_floating_point() or x_t.dtype != eps_hat.dtype or x_t.device != eps_hat.device:\n        raise ValueError(\"inputs must share a floating dtype and device\")\n    at, as_ = float(alpha_bar_t), float(alpha_bar_s)\n    if not (math.isfinite(at) and math.isfinite(as_) and 0.0 < at <= as_ <= 1.0):\n        raise ValueError(\"require 0 < alpha_bar_t <= alpha_bar_s <= 1\")\n    # sqrt 使用同一设备和精度；alpha_bar_t=0 不允许除法恢复干净动作。\n    at = x_t.new_tensor(at)\n    as_ = x_t.new_tensor(as_)\n    clean_hat = (x_t - (1 - at).sqrt() * eps_hat) / at.sqrt()\n    return as_.sqrt() * clean_hat + (1 - as_).sqrt() * eps_hat\n\n\n# Oracle 验证：已知干净动作与噪声，检查跨步公式能否恢复同一条路径。\nclean = torch.tensor([[-0.8, 0.2], [0.5, 1.1]], dtype=torch.float64)\nnoise = torch.tensor([[0.3, -0.7], [1.2, -0.4]], dtype=torch.float64)\nat, as_ = 0.16, 0.64\nx_t = math.sqrt(at) * clean + math.sqrt(1 - at) * noise\nexpected_s = math.sqrt(as_) * clean + math.sqrt(1 - as_) * noise\nx_s = ddim_step(x_t, noise, at, as_)\ntorch.testing.assert_close(x_s, expected_s, rtol=1e-12, atol=1e-12)\n# 干净端点 alpha_bar_s=1；相同系数对应恒等更新。\ntorch.testing.assert_close(ddim_step(x_t, noise, at, 1.0), clean, rtol=1e-12, atol=1e-12)\ntorch.testing.assert_close(ddim_step(x_t, noise, at, at), x_t, rtol=1e-12, atol=1e-12)\nfor bad_at, bad_as in [(0.0, 0.64), (0.64, 0.16), (0.16, 1.1)]:\n    try:\n        ddim_step(x_t, noise, bad_at, bad_as)\n        raise AssertionError(\"invalid coefficients were accepted\")\n    except ValueError:\n        pass\nprint(\"DDIM checks passed; max error:\", (x_s - expected_s).abs().max().item())\n",
+        "codeExplanation": "ddim_step 只负责 \\(\\eta=0\\) 的单步代数更新，输入的 alpha_bar_t 与 alpha_bar_s 是累计系数。Oracle 检查跨越非相邻噪声等级、到达干净端点、恒等更新及非法系数；容差采用 float64 精度。真实采样循环中，eps_hat 应由模型使用当前 \\(x_t\\)、当前时间与条件重新预测。"
+      },
+      {
+        "id": "ddim-variance",
+        "title": "确定性更新和随机更新如何衔接？",
+        "lead": "把 DDIM 的随机性系数从 0 逐渐调大。新噪声的方差多占一份，旧噪声方向上的系数就要相应减小。",
+        "body": [
+          "对 \\(0<\\bar\\alpha_t\\le\\bar\\alpha_s\\le1\\) 且 \\(\\bar\\alpha_t<1\\) 的带噪起点，更一般的 DDIM 更新可加入标准差 \\(\\rho_{t\\to s}=\\eta\\sqrt{\\frac{1-\\bar\\alpha_s}{1-\\bar\\alpha_t}}\\sqrt{1-\\frac{\\bar\\alpha_t}{\\bar\\alpha_s}}\\)。\\(x_s=\\sqrt{\\bar\\alpha_s}\\,\\hat a+\\sqrt{1-\\bar\\alpha_s-\\rho^2}\\,\\hat\\epsilon+\\rho z\\)，其中 z 是新抽的单位高斯，\\(0\\le\\eta\\le1\\)。\\(\\eta=0\\) 恢复下面的确定性公式。\\(\\eta=1\\) 且 s 是相邻前一等级时，\\(\\rho^2\\) 等于前向后验方差，均值也可化简成相应 DDPM 均值。这种联系依赖同一累计系数、epsilon 参数化和未额外裁剪的设置。",
+          "下面公式假设模型输出 \\(\\epsilon\\)，且不对干净动作估计做裁剪、动态阈值或投影，也不注入额外随机噪声。若模型输出干净动作或 v，需要先按前文关系转换，不能直接代入 \\(\\epsilon\\) 的位置。\\(\\bar\\alpha_t\\) 必须大于零；\\(\\bar\\alpha_s=1\\) 是干净端点，此时返回干净动作估计。相同累计系数对应恒等更新，可以用于检查实现。"
+        ]
+      },
+      {
+        "id": "conditional-mixture",
+        "title": "把标量例子换成二维动作块",
+        "lead": "一维手算确定了每个系数的位置。换成二维动作后，还可以利用已知的数据分布算出最优预测，检验网络到底差在哪里。",
+        "body": [
+          "贯穿本章代码与后续 Score、Flow Matching 的数据固定为二维条件混合分布。\\(Y\\mid c\\sim\\sum_{j=1}^2w_{cj}\\mathcal N(\\mu_{cj},s_d^2I)\\)，\\(c\\in\\{0,1\\}\\)、\\(s_d=0.28\\)。条件 0 的两个中心为 \\((-1.6,-0.6)\\)、\\((1.6,0.6)\\)，权重为 \\((0.35,0.65)\\)；条件 1 的中心为 \\((-0.6,1.6)\\)、\\((0.6,-1.6)\\)，权重为 \\((0.65,0.35)\\)。选择有解析密度的同一数据，是为了改变生成机制时仍能独立核对目标。几种方法的中间路径仍然不同。",
+          "对形状 [B,H,D] 的动作块，每个样本抽一个等级。查表得到的 B 个累计系数要改成 [B,1,1]，才能对同一段动作的所有时刻和坐标使用同一个等级。若直接使用 [B]，在 B 恰好等于 D 时甚至不会报错，却会沿动作维度缩放。",
+          "在这份混合数据上，`oracle_noise` 可以显式计算 \\(\\mathbb E[\\epsilon\\mid x_k,k,c]\\)，因此完整训练示例同时报告“网络对采样噪声的误差”和“网络对解析最优预测的误差”。两者分别包含不同误差来源。前者不应被要求降到零。解析计算及与速度场的转换见 [同一二维分布上的两条路径](#/learn/score-sde?tab=theory&section=shared-mixture)。",
+          "原始变分目标可导出不同等级的权重，常用简化噪声 MSE 是具体选择。完整来源在后文[回看训练目标](#/learn/diffusion?section=variational-objective)中推导。改变等级采样分布或时间权重，会改变有限模型更关注的区域。比较实验应记录这些设定。动作有效位、各维尺度与归约方式同样参与目标定义，只报告一个总噪声 MSE 可能掩盖关键动作维或某个噪声区间失效。",
+          "如果要在采样时进一步调节条件的影响，可对照 [Classifier-Free Guidance](#/learn/conditioning-fusion?tab=theory&section=6) 中空条件与有条件预测的区别。"
+        ],
+        "example": {
+          "title": "同一二维样本经过两级加噪",
+          "steps": [
+            "取 \\(\\beta_0=\\beta_1=0.2\\)，则 \\(\\alpha_0=\\alpha_1=0.8\\)，累计系数 \\(\\bar\\alpha_1=0.64\\)。",
+            "从条件 0 的一个分量中心取确定性探针 \\(a=(1.6,0.6)\\)，噪声取 \\(\\epsilon=(-1,2)\\)。直接构造 \\(x_1=\\sqrt{0.64}a+\\sqrt{0.36}\\epsilon=(0.68,1.68)\\)。",
+            "训练网络读取 \\(x_1,k=1,c=0\\)，预测这份隐藏噪声 \\(\\epsilon\\)。将单步 \\(\\alpha_1=0.8\\) 误作累计系数，会构造不同的中间分布。"
+          ],
+          "conclusion": "这对固定向量随后用于恢复干净值；训练时仍抽取新的数据、噪声与等级。",
+          "afterParagraph": 1
+        }
+      },
       {
         "title": "epsilon、干净动作与 v 预测不能混用",
         "body": [
