@@ -18,6 +18,8 @@
 
 `content/curriculum.json` 决定首页和翻页顺序。`further` 中的课程仍可从目录进入。正文中的 `advancedSections` 保留检索和直达链接，`predict` 保存随文问题与折叠答案。
 
+正文中的 Python 算例可以直接编辑和运行。修改只保留在当前网页会话中，刷新后恢复原例。题库中的练习草稿继续单独保存。打开“核对原例输出与推导”可查看未修改时的结果。学习包把这些短程序放在 `examples/` 下，均只使用 Python 标准库。
+
 ## 技术架构
 
 - 课程与知识内容：`content/`（唯一内容源）
@@ -32,6 +34,7 @@
 python scripts/assemble.py
 node scripts/prerender.cjs
 touch dist/.nojekyll
+python scripts/validate_trials.py
 node scripts/validate_routes.cjs
 python scripts/validate_site.py
 ```

@@ -87,6 +87,10 @@ for l in lessons:
         assert isinstance(section.get('lead'),str) and section['lead'].strip(),(l['id'],section.get('id'),'missing section introduction')
         if l.get('theoryOnly'):assert len(section.get('body',[]))>=2,(l['id'],section.get('id'),'insufficient section content')
         if section.get('code') and not l.get('theoryOnly'):compile(section['code'],l['id']+'/section','exec')
+        if section.get('tryIt'):
+            trial=section['tryIt']
+            assert not l.get('theoryOnly') and section.get('code') and section.get('codeKind')!='fragment'
+            assert trial.get('prompt') and trial.get('output') and section.get('codeExplanation'),(l['id'],section['id'],'incomplete trial')
         if section.get('comparison'):
             comparison=section['comparison']
             assert comparison.get('title') and len(comparison.get('columns',[]))>=2 and comparison.get('rows'),(l['id'],section['id'],'invalid comparison matrix')
@@ -144,7 +148,7 @@ dist=root/'dist'
 # Old checkouts and incremental builds can still contain retired browser bundles.
 for retired in ['explorers.js', 'p0-explorers.js', 'deep-explorers.js', 'learning-visuals.js']:
     (dist/retired).unlink(missing_ok=True)
-for asset in ['app.js','reader.js','styles.css','math.js']:
+for asset in ['app.js','reader.js','styles.css','math.js','python-worker.js']:
     source=root/'docs'/asset
     if not source.is_file():raise SystemExit(f'Missing browser asset: {source}')
     shutil.copyfile(source,dist/asset)
@@ -159,7 +163,7 @@ readme='''# Embodied × ML 学习代码包
 
 ## 使用顺序
 
-1. 按文章中的原理、对比矩阵和运行链路阅读；带代码的课程再结合实现核对。
+1. 在 `lessons/` 中找到讲义，先猜随文算例的结果，再运行 `examples/课程ID/` 里的对应脚本。例如 `python examples/flow-matching/two-modes.py`。
 2. 需要编程训练的课程可在 `exercises/python/` 完成标准库练习；Robot Agent 模块不设置编程题。
 3. 使用 `python 文件名.py` 执行，该文件末尾带断言测试。
 4. 阅读 `demos/` 的完整 PyTorch 示例；改动输入，观察张量形状和输出。
@@ -236,7 +240,10 @@ def lesson_markdown(l):
         if not section.get('formulaFirst'):text+=formula
         if section.get('bullets'):text+='\n'.join('- '+item for item in section['bullets'])+'\n\n'
         if section.get('code'):
+            trial=section.get('tryIt')
+            if trial:text+='**'+trial['prompt']+'**\n\n'
             text+='```python\n'+section['code']+'\n```\n\n'
+            if trial:text+='原例输出\n\n```text\n'+trial['output']+'\n```\n\n'
             if section.get('codeExplanation'):text+=section['codeExplanation']+'\n\n'
         text+=section_learning_markdown(section, '../')+'\n\n'
     for section in l['sections']:append_section(section)
@@ -297,6 +304,9 @@ with zipfile.ZipFile(downloads/'embodied-ml-study-pack.zip','w',zipfile.ZIP_DEFL
         prefix=f"{l['number']:02d}_{l['id']}"
         z.writestr(f'lessons/{prefix}.md',lesson_markdown(l))
         if l.get('theoryOnly'):continue
+        for section in l['sections']+l.get('advancedSections',[]):
+            if section.get('tryIt'):
+                z.writestr(f"examples/{l['id']}/{section['id']}.py",section['code']+'\n')
         z.writestr(f'demos/{prefix}_demo.py',l['code']['source']+'\n')
         if not l.get('theoryTopic'):
             for demo in l.get('extraImplementations',[]):z.writestr(f"demos/{l['id']}/{demo['id']}.py",demo['source']+'\n')

@@ -614,6 +614,8 @@ a:is(:hover, :focus-visible) > .course-arrow { transform: translateX(4px); }
   background: var(--soft);
 }
 .math-display {
+  /* Keep positioned KaTeX spans inside the formula’s own scroll area. */
+  position: relative;
   display: block;
   max-width: 100%;
   overflow: auto hidden;
@@ -728,6 +730,46 @@ td code { overflow-wrap: anywhere; }
   white-space: nowrap;
 }
 .code-toolbar button:hover { border-color: var(--indigo-border); background: var(--indigo-surface); }
+.trial { margin: 1.5rem 0; min-width: 0; }
+.trial > label { display: block; font-weight: 600; line-height: 1.75; color: var(--ink); }
+.trial .code-frame { margin: .65rem 0 .35rem; }
+.trial .code-toolbar { gap: .35rem; font-size: .8rem; }
+.trial-status { font: .78rem var(--font); }
+.trial .code-toolbar [data-action="run-trial"] { background: var(--indigo-text); color: var(--paper); font-weight: 600; }
+.trial .code-toolbar [data-action="run-trial"]:hover { filter: brightness(.9); }
+.trial .code-toolbar button:disabled { opacity: .55; cursor: wait; }
+.trial-input, .trial-output, .trial-reference pre {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  border: 0;
+  padding: .8rem 1rem;
+  margin: 0;
+  overflow: auto;
+  color: var(--body-ink);
+  background: var(--code-surface);
+  font: .85rem/1.65 var(--mono);
+  tab-size: 4;
+}
+.trial-input { resize: vertical; min-height: 5.5rem; white-space: pre; }
+@supports (field-sizing: content) {
+  .trial-input { field-sizing: content; max-height: 30rem; }
+}
+.trial-input:focus-visible { outline: 2px solid var(--indigo); outline-offset: -2px; }
+.trial-output, .trial-reference pre {
+  background: var(--teal-surface);
+  max-height: 14rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.trial-output { border-top: 1px solid var(--line); }
+.trial-output.error { color: var(--ink); background: var(--soft); }
+.trial-reference summary { cursor: pointer; color: var(--indigo-text); font-size: .9rem; padding: .35rem 0; }
+.trial-reference pre { border-radius: 6px; }
+@media (max-width: 640px) {
+  .trial-input { font-size: 1rem; padding: .6rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .trial .code-toolbar button { min-height: 2.3rem; min-width: 2.6rem; }
+}
 .code-block, .lesson-pseudocode {
   position: relative;
   margin: 0;

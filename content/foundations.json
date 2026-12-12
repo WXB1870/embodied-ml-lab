@@ -669,7 +669,13 @@
           "conclusion": "损失的概率解释、数值和梯度方向应能相互核对。"
         },
         "id": "3",
-        "lead": "Logit 是模型给出的未归一化类别分数，Softmax 将一组分数变成概率，交叉熵衡量这些概率对真实类别的支持程度。这是输出、概率解释和训练目标三个不同环节；先分清职责，再推导梯度。"
+        "lead": "Logit 是模型给出的未归一化类别分数，Softmax 将一组分数变成概率，交叉熵衡量这些概率对真实类别的支持程度。这是输出、概率解释和训练目标三个不同环节；先分清职责，再推导梯度。",
+        "code": "from math import exp, log\nscores = [log(4), 0]\nchosen = 1\nweights = [exp(x - max(scores)) for x in scores]\np = weights[chosen] / sum(weights)\nprint(round(p, 3), round(-log(p), 3))",
+        "codeExplanation": "同一行分数，取右侧得到 0.2，代价约 1.609。把标签换成左侧，概率升到 0.8，代价降到约 0.223。训练先沿候选轴归一化，再为每条样本取出标签那一项。",
+        "tryIt": {
+          "prompt": "把选中的下标 1 改成 0。概率与交叉熵各往哪个方向变？",
+          "output": "0.2 1.609"
+        }
       },
       {
         "title": "最大似然如何变成常用训练损失",

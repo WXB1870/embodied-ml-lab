@@ -160,6 +160,14 @@ for filename in ['embodied-ml-study-pack.zip', 'embodied-ml-topics.zip']:
             if asset not in names:errors.append([filename,'missing article figure',asset])
         if filename=='embodied-ml-study-pack.zip':
             for lesson in lessons:
+                for section in lesson['sections']+lesson.get('advancedSections',[]):
+                    if not section.get('tryIt'):continue
+                    path=f"examples/{lesson['id']}/{section['id']}.py"
+                    if path not in names or archive.read(path).decode()!=section['code']+'\n':
+                        errors.append([filename,'missing or outdated inline trial',path])
+                    text=archive.read(f"lessons/{lesson['number']:02d}_{lesson['id']}.md").decode()
+                    if section['tryIt']['output'] not in text or section['tryIt']['prompt'] not in text:
+                        errors.append([filename,'missing trial in Markdown',path])
                 if lesson.get('theoryTopic'):continue
                 for demo in lesson.get('extraImplementations',[]):
                     name=f"demos/{lesson['id']}/{demo['id']}.py"

@@ -270,11 +270,110 @@ function bindEditor(){
 }
 
 let pythonWorker=null,activeJob=null,jobCounter=0,runTimer=null;
-function setRunUI(busy){$$('[data-action="run-tests"],[data-action="run-code"]').forEach(b=>b.disabled=busy);const stop=$('[data-action="stop-code"]');if(stop)stop.hidden=!busy;}
-function showOutput(text,cls,append=false){const out=$('#code-output');if(!out)return;if(append){out.textContent=(out.textContent==='正在准备 Python 环境…'?'':out.textContent)+text+'\n';out.scrollTop=out.scrollHeight;}else{out.textContent=text;}if(cls!==undefined)out.className='output-console '+cls;}
-function runStatus(text,cls=''){const el=$('#run-status');if(el){el.textContent=text;el.className=cls;}}
-function terminateRun(message='运行已停止。可以修改代码后重新运行。'){if(pythonWorker)pythonWorker.terminate();pythonWorker=null;activeJob=null;clearTimeout(runTimer);setRunUI(false);showOutput(message,'');runStatus('已停止');}
-function runCode(withTests){if(!currentLesson||!$('#code-editor')||$('.editor-shell').dataset.mode!=='python')return;if(activeJob){toast('代码正在运行，可先点击停止。');return;}const l=currentLesson,code=$('#code-editor').value;activeJob={id:++jobCounter,lesson:l.id,withTests};setRunUI(true);showOutput('正在准备 Python 环境…','');runStatus('加载 Python');if(!pythonWorker){pythonWorker=new Worker(new URL(sitePath('/python-worker.js'),window.location.origin));pythonWorker.onmessage=e=>{const msg=e.data;if(!activeJob||msg.id!==activeJob.id)return;const visible=currentLesson?.id===activeJob.lesson&&currentTab==='exercise'&&$('.editor-shell')?.dataset.mode==='python';if(msg.type==='loading'){if(visible)runStatus('首次加载约 14 MB');}else if(msg.type==='ready'){clearTimeout(runTimer);runTimer=setTimeout(()=>terminateRun('执行超过 8 秒，已停止。请检查循环终止条件，或下载到本地运行。'),8000);if(visible){showOutput('','');runStatus('运行中');}}else if(msg.type==='stdout'||msg.type==='stderr'){if(visible)showOutput(msg.text,undefined,true);}else if(msg.type==='done'){clearTimeout(runTimer);const finished=activeJob;if(msg.passed){state.passed[finished.lesson]=true;save();}if(visible){showOutput(msg.passed?'✓ 所有提供的断言测试通过。':'✓ 代码与自定义试运行执行结束。此次未运行题目测试。',msg.passed?'pass':'',true);runStatus(msg.passed?'测试通过':'运行结束',msg.passed?'good':'');}activeJob=null;setRunUI(false);}else if(msg.type==='error'){clearTimeout(runTimer);if(visible){showOutput(msg.text,'error',true);runStatus('未通过 / 运行错误','bad');}activeJob=null;setRunUI(false);}};pythonWorker.onerror=e=>{showOutput('Python 环境加载或执行失败：'+e.message+'\n请重新运行，或下载练习到本地 Python 环境执行。','error');runStatus('运行环境错误','bad');if(pythonWorker)pythonWorker.terminate();pythonWorker=null;activeJob=null;clearTimeout(runTimer);setRunUI(false);};}runTimer=setTimeout(()=>terminateRun('Python 环境加载超过 60 秒。请检查网络后再试，或下载练习在本地运行。'),60000);pythonWorker.postMessage({id:activeJob.id,code,tests:withTests?l.exercise.tests:'',scratch:withTests?'':($('#try-code')?.value||'')});}
+// Inline trials and exercises use one lazy runtime, but separate editors and output.
+function setRunUI(job,busy){
+ const scope=job.cell||document;
+ $$('[data-action="run-tests"],[data-action="run-code"],[data-action="run-trial"]').forEach(b=>b.disabled=busy);
+ const stop=scope.querySelector('[data-action="stop-code"]');
+ if(stop)stop.hidden=!busy;
+ if(job.cell){
+  job.cell.querySelector('.trial-input').readOnly=busy;
+  job.cell.querySelector('[data-action="reset-trial"]').disabled=busy;
+ }
+}
+function jobStatus(job,text,cls=''){
+ const el=job.cell?.querySelector('.trial-status')||$('#run-status');
+ if(!el)return;
+ el.textContent=text;
+ if(!job.cell)el.className=cls;
+}
+function jobOutput(job,text,cls='',append=false){
+ const el=job.cell?.querySelector('.trial-output')||$('#code-output');
+ if(!el)return;
+ if(job.cell){
+  el.hidden=!text&&!append;
+  el.classList.toggle('error',cls==='error');
+ }else el.className='output-console '+cls;
+ el.textContent=append?el.textContent+text+'\n':text;
+ if(append)el.scrollTop=el.scrollHeight;
+}
+function finishJob(job){
+ clearTimeout(runTimer);
+ setRunUI(job,false);
+ activeJob=null;
+}
+function terminateRun(message='运行已停止。可以修改代码后重新运行。'){
+ pythonWorker?.terminate();
+ pythonWorker=null;
+ if(!activeJob)return;
+ jobStatus(activeJob,'已停止');
+ jobOutput(activeJob,message);
+ finishJob(activeJob);
+}
+function onPythonMessage({data:msg}){
+ const job=activeJob;
+ if(!job||job.id!==msg.id)return;
+ if(msg.type==='loading')jobStatus(job,'首次加载约 14 MB');
+ else if(msg.type==='ready'){
+  clearTimeout(runTimer);
+  runTimer=setTimeout(()=>terminateRun('运行超过 8 秒，已停止。请检查循环。'),8000);
+  jobOutput(job,'');
+  jobStatus(job,'运行中');
+ }else if(msg.type==='stdout'||msg.type==='stderr'){
+  jobOutput(job,msg.text,msg.type==='stderr'?'error':'',true);
+ }else if(msg.type==='done'){
+  if(job.cell){
+   if(job.cell.querySelector('.trial-output').hidden)jobOutput(job,'没有输出。可用 print() 显示结果。');
+  }else{
+   if(msg.passed){state.passed[job.lesson]=true;save();}
+   jobOutput(job,msg.passed?'✓ 所有提供的断言测试通过。':'✓ 代码与自定义试运行执行结束。此次未运行题目测试。',msg.passed?'pass':'',true);
+  }
+  jobStatus(job,msg.passed?'测试通过':'运行结束',msg.passed?'good':'');
+  finishJob(job);
+ }else if(msg.type==='error'){
+  jobOutput(job,msg.text,'error',true);
+  jobStatus(job,'运行错误','bad');
+  finishJob(job);
+ }
+}
+function startPython({code,tests='',scratch='',cell=null}){
+ if(activeJob){toast('代码正在运行，可先点击停止。');return;}
+ const job=activeJob={id:++jobCounter,lesson:currentLesson.id,cell};
+ setRunUI(job,true);
+ jobOutput(job,'');
+ jobStatus(job,'加载 Python');
+ try{
+  if(!pythonWorker){
+   pythonWorker=new Worker(new URL(sitePath('/python-worker.js'),window.location.origin));
+   pythonWorker.onmessage=onPythonMessage;
+   pythonWorker.onerror=e=>terminateRun('Python 加载失败，请重试。'+(e.message||''));
+  }
+  runTimer=setTimeout(()=>terminateRun('加载 Python 超时。请检查网络后重试。'),60000);
+  pythonWorker.postMessage({id:job.id,code,tests,scratch});
+ }catch(error){terminateRun('无法启动 Python。'+error.message);}
+}
+function runCode(withTests){
+ if(!currentLesson||!$('#code-editor')||$('.editor-shell').dataset.mode!=='python')return;
+ startPython({code:$('#code-editor').value,tests:withTests?currentLesson.exercise.tests:'',scratch:withTests?'':($('#try-code')?.value||'')});
+}
+function runTrial(cell){
+ if(!cell||!currentLesson||currentTab!=='theory')return;
+ startPython({cell,code:cell.querySelector('.trial-input').value});
+}
+// These edits survive in-page navigation only. Never mix them with saved exercise drafts.
+document.addEventListener('input',event=>{
+ if(!event.target.matches?.('.trial-input'))return;
+ const cell=event.target.closest('[data-trial]');
+ trialEdits.set(cell.dataset.trial,event.target.value);
+ jobStatus({cell},'');
+ jobOutput({cell},'');
+});
+document.addEventListener('keydown',event=>{
+ if(event.target.matches?.('.trial-input')&&!event.isComposing&&(event.ctrlKey||event.metaKey)&&event.key==='Enter'){
+  event.preventDefault();
+  runTrial(event.target.closest('[data-trial]'));
+ }
+});
 function download(content,name,type='text/plain;charset=utf-8'){const url=URL.createObjectURL(new Blob([content],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);}
 async function copy(text,button){
  try{await navigator.clipboard.writeText(text);}
@@ -324,7 +423,7 @@ document.addEventListener('click',async event=>{
  else if(action==='runtime'&&l)navigate(lessonHref(l.id,'exercise',target.dataset.mode));
  else if(action==='copy-demo'||action==='download-demo'){
   const owner=target.dataset.lesson?byId[target.dataset.lesson]:l;
-  const d=target.dataset.topic?topicById[target.dataset.topic]?.implementations.find(x=>x.id===target.dataset.demo):target.dataset.demo?owner?.extraImplementations?.find(x=>x.id===target.dataset.demo):owner?.code;
+  const d=target.dataset.topic?topicById[target.dataset.topic]?.implementations.find(x=>x.id===target.dataset.demo):target.dataset.demo?owner?.extraImplementations?.find(x=>x.id===target.dataset.demo)||owner?.advancedImplementations?.find(x=>x.id===target.dataset.demo):owner?.code;
   const filename=target.dataset.topic?target.dataset.topic+'_'+d?.id+'.py':target.dataset.demo?(owner?.theoryTopic||owner?.id)+'_'+d?.id+'.py':owner?pad(owner.number)+'_'+owner.id+'_demo.py':'demo.py';
   if(d){if(action==='copy-demo')await copy(d.source,target);else download(d.source+'\n',filename);}
  }
@@ -343,6 +442,20 @@ document.addEventListener('click',async event=>{
  }
  else if(action==='reset-code'&&l){const mode=$('.editor-shell').dataset.mode,task=mode==='torch'?l.pytorchTask:l.exercise;const editor=$('#code-editor');editor.value=task.starter;editor.dispatchEvent(new Event('input'));toast('已恢复题目代码');}
  else if(action==='fill-solution'&&l){const mode=$('.editor-shell').dataset.mode,task=mode==='torch'?l.pytorchTask:l.exercise;const editor=$('#code-editor');editor.value=task.solution;editor.dispatchEvent(new Event('input'));editor.scrollIntoView({block:'center'});toast('已填入参考实现');}
+ else if(action==='run-trial')runTrial(target.closest('[data-trial]'));
+ else if(action==='copy-trial')await copy(target.closest('[data-trial]').querySelector('.trial-input').value,target);
+ else if(action==='reset-trial'&&l){
+  const cell=target.closest('[data-trial]'),editor=cell.querySelector('.trial-input');
+  const section=[...l.sections,...(l.advancedSections||[])].find(s=>l.id+':'+s.id===cell.dataset.trial);
+  if(!section)return;
+  trialEdits.delete(cell.dataset.trial);
+  editor.value=section.code;
+  editor.rows=trialRows(section.code);
+  editor.style.removeProperty('height');
+  editor.scrollTop=editor.scrollLeft=0;
+  jobStatus({cell},'');jobOutput({cell},'');
+  editor.focus({preventScroll:true});
+ }
  else if(action==='run-tests')runCode(true);
  else if(action==='run-code')runCode(false);
  else if(action==='stop-code')terminateRun();

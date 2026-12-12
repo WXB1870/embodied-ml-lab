@@ -415,6 +415,7 @@
       {
         "title": "区分命令、参考与实测状态",
         "body": [
+          "若下游接收位移命令，标签是 +0.2。若下游接收绝对目标位置，标签是 0.5 + 0.2 = 0.7。若想预测系统下一刻实际在哪里，标签才是测得的 0.68。三列相差几厘米，代表的任务却不相同。",
           "位置增量 \\(\\Delta q\\) 和速度 \\(\\dot q\\) 需要通过控制周期关联：在简单零阶保持近似下，\\(\\Delta q\\approx\\dot q\\,\\Delta t\\)。若把每步位移直接当成速度，或把原来 0.1 秒的数据不变地放到 0.02 秒执行，物理运动尺度会改变。采样频率、命令发送频率与底层伺服频率也应分开记录，插值增加命令次数并不等于增加策略决策频率。",
           "示教记录还可能同时保存命令与实际状态。受碰撞限制时，命令可以继续变化而实测关节几乎不动；跟踪滞后时，两者相差一个动态过程。学习命令重现的是操作者的控制意图，学习实测下一状态则是在拟合已发生结果。选择哪种标签，应由部署控制接口和期望行为决定，不能因文件里哪个字段更方便就替换。"
         ],
@@ -425,7 +426,37 @@
           "check": "为每维列出名称、单位、坐标系、发送频率、绝对/相对语义和下游控制模式，并抽样核对命令与实测日志。"
         },
         "id": "0",
-        "lead": "控制参考是希望控制器追踪的目标，命令是传入控制接口的量，实测状态是系统实际响应的观测。命令可以承载位置或速度参考，却不等于传感器后来测到的值。先定义这些对象，再讨论位移与速度的换算。"
+        "lead": "日志里同时有 0.5、0.2 和 0.68。夹爪当时在 0.5 米，操作者要求它向右走 0.2 米，下一帧却只到 0.68 米。应该用哪个数当训练标签？",
+        "comparison": {
+          "title": "同一条记录，四种输出",
+          "columns": [
+            "要求模型输出",
+            "正确标签",
+            "如何核对"
+          ],
+          "rows": [
+            [
+              "位移命令",
+              "+0.20 m",
+              "加回 0.50 得到目标"
+            ],
+            [
+              "绝对目标",
+              "0.70 m",
+              "可与控制参考直接比较"
+            ],
+            [
+              "实测位移",
+              "+0.18 m",
+              "0.68 减 0.50"
+            ],
+            [
+              "下一帧位置",
+              "0.68 m",
+              "与下一帧测量比较"
+            ]
+          ]
+        }
       },
       {
         "title": "位置增量需要在哪个坐标系表达",
@@ -476,16 +507,11 @@
         "title": "标准化定义了误差的几何",
         "body": [
           "以位置（米）、角度（度）与无量纲夹爪命令为例，目标分别为 0.01、90、1，先人为选取参考尺度 0.01、90、1。零预测的未归一化逐维平方误差为 0.0001、8100、1，标准化后均为 1。这只说明所选尺度改变了权重，不说明三个维度的物理重要性相同。若希望保留给定的物理损失权重 \\(w_i\\)，应在标准化坐标中使用 \\(w_i s_i^2\\)。角度的周期、旋转表示和接触约束仍需在动作语义层处理。",
-          "令 \\(S=\\operatorname{diag}(s_1,\\ldots,s_D)\\)，各 \\(s_d>0\\)，\\(z=S^{-1}(a-\\mu)\\)。预测在物理坐标中的误差 \\(e=\\hat a-a\\)，映射到标准化坐标后为 \\(S^{-1}e\\)。因此普通平方损失变成 \\(e^\\top M e\\)，其中 \\(M=S^{-\\top}S^{-1}\\)；关于 \\(\\hat a\\) 的梯度是 \\(2Me\\)。标准化不仅使数值接近，还规定了哪些物理误差在优化中更昂贵。",
+          "把每一维的动作减去训练集均值，再除以这一维的尺度。预测与标签做差时，均值会消掉，剩下的误差是原误差除以尺度。代入平方损失，尺度也要平方。",
           "例如两个动作维的尺度为 0.01 和 0.5，原始误差都是 0.01；标准化平方误差分别为 1 和 0.0004，第一维贡献是第二维的 2500 倍。若尺度来自训练标准差，这表示按数据变化幅度衡量误差，不等于按任务容忍度衡量误差。接触敏感维度即使数据方差大，也可能需要额外任务权重；数据统计量与控制代价不能互相代替。",
-          "损失贡献与共享参数梯度还需要区分。设网络输出 \\(q_\\theta\\)，解码为 \\(\\hat a=\\mu+S q_\\theta\\)。原始坐标损失对 q 的梯度为 \\(2Se\\)，标准化损失对 q 的梯度为 \\(2S^{-1}e\\)；再左乘网络 Jacobian 的转置才是参数梯度。某维误差大不必然主导每个参数，因为该维对应的 Jacobian 可能较小、为零或与其他维贡献抵消。下面保持同一输出 q 和同一物理预测，只更换误差度量，避免将模型结构变化混入对照。",
           "单位换算应该保持这个几何。米变毫米时，动作、均值和尺度都乘 1000，z 与标准化误差不变；只换标签而不换统计量就改变了问题。统计量还要与动作顺序、有效维和训练版本绑定，长度相同不代表每个数都作用于正确坐标。",
-          "生成模型还多一层含义：若标准化空间的初始噪声 \\(Z_0\\sim\\mathcal N(0,I)\\)，还原到物理坐标后 \\(A_0=\\mu+SZ_0\\)，其协方差是 \\(SS^\\top\\)。修改 s 同时改变物理坐标中的起始分布、插值路径与速度尺度，不只是把 loss 乘了权重。沿同一条路径有 \\(v_a=S v_z\\)；平移 \\(\\mu\\) 不进入导数。",
-          "尺度接近零时可设明确下界，但缺失或填充维仍需要独立 Mask。反变换也必须按正向操作的逆序进行：先把标准化值还原成增量，再用指定参考位姿恢复绝对命令。裁剪与分位数截断通常不可逆，往返对照应只要求在未截断区域恢复原值。",
-          "Standardization 使用 \\(\\frac{a-\\mu}{s}\\)；映射到 [−1,1] 的 Min-Max Scaling 使用 \\(\\frac{2(a-\\mathrm{lo})}{\\mathrm{hi}-\\mathrm{lo}}-1\\)，分别给物理平方误差施加 \\(\\frac{1}{s^2}\\) 和 \\(\\frac{4}{(\\mathrm{hi}-\\mathrm{lo})^2}\\) 的权重。分位数范围能够减小少数极值对尺度的影响，但裁剪会丢失尾部信息。常数维需要约定尺度下界和是否监督，缺失维需要独立 Mask；不同机器人混合时，先统一单位、动作含义和有效维，再决定使用公共统计量或已知机器人条件下的统计量。所有数据驱动统计仅在训练划分的有效元素上拟合，参见 [示教数据与采样](#/learn/data-quality)。",
-          "Padding 中即使有 NaN，也不能先计算平方误差再乘零 Mask，因为 NaN×0 仍为 NaN。有效位置应在危险运算前选择，分母按展开后的有效元素计数；没有有效监督的批次需要显式跳过或报错。下面同时检验无效元素不影响结果，而有效位置的非有限数值会被拒绝。"
+          "这种加权会怎样传给共享参数？在[梯度与掩码对照](#/learn/action-representation?section=scale-gradients)里只改其中一个尺度，再核对自动微分的结果。"
         ],
-        "formula": "\\begin{aligned}L_{\\rm raw}&=e^Te,&\\nabla_q L_{\\rm raw}&=2Se\\\\L_{\\rm norm}&=e^TS^{-T}S^{-1}e,&\\nabla_q L_{\\rm norm}&=2S^{-1}e\\\\\\nabla_\\theta L&=J_{q_\\theta}^T\\nabla_q L,&\\operatorname{Cov}(A_0)&=SS^T\\end{aligned}",
         "example": {
           "title": "单位变化与损失尺度",
           "steps": [
@@ -502,10 +528,9 @@
           "explanation": "统计量、动作顺序与有效维一起定义生成空间，不能在在线小批次中重新拟合。",
           "check": "用固定物理样本验证编码值、反变换结果和单位；检查训练统计来源以及 checkpoint 中保存的数值。"
         },
-        "code": "import torch\n\ntorch.set_default_dtype(torch.float64)\nscale = torch.tensor([0.01, 90., 1.])\ntarget = scale.clone()\nq = torch.zeros(3, requires_grad=True)  # normalized network output\ndecoded = scale*q\nerror = decoded-target\nraw_parts = error.square()\nnormalized_parts = (error/scale).square()\ng_raw, = torch.autograd.grad(raw_parts.sum(), q, retain_graph=True)\ng_norm, = torch.autograd.grad(normalized_parts.sum(), q)\ntorch.testing.assert_close(g_raw, -2*scale.square())\ntorch.testing.assert_close(g_norm, torch.full((3,), -2.))\ntorch.testing.assert_close(normalized_parts, torch.ones(3))\nunit = torch.tensor([1000., 1., 1.])\ntorch.testing.assert_close((error.detach()*unit/(scale*unit)).square(), normalized_parts.detach())\n\ndef masked_mse(prediction, target, valid):\n    selected = valid.expand_as(prediction)\n    if not selected.any():\n        raise ValueError(\"no valid target\")\n    p, y = prediction[selected], target[selected]\n    if not (torch.isfinite(p).all() and torch.isfinite(y).all()):\n        raise ValueError(\"nonfinite valid value\")\n    return (p-y).square().mean()\n\nprediction = torch.tensor([[[1., 2.], [float('nan'), float('nan')]]], requires_grad=True)\nlabels = torch.tensor([[[0., 0.], [float('nan'), float('nan')]]])\nvalid = torch.tensor([[[True], [False]]])\nloss = masked_mse(prediction, labels, valid)\ngradient, = torch.autograd.grad(loss, prediction)\ntorch.testing.assert_close(loss, torch.tensor(2.5))\ntorch.testing.assert_close(gradient, torch.tensor([[[1., 2.], [0., 0.]]]))\ntry:\n    masked_mse(prediction, labels, torch.ones_like(valid))\nexcept ValueError:\n    pass\nelse:\n    raise AssertionError(\"valid NaN must be rejected\")\nprint(\"raw per-coordinate loss:\", raw_parts.detach().tolist())\nprint(\"normalized per-coordinate loss:\", normalized_parts.detach().tolist())\nprint(\"gradient w.r.t. the same q:\", g_raw.tolist(), g_norm.tolist())\nprint(\"invalid NaN excluded; valid NaN rejected\")",
-        "codeExplanation": "两种损失共享同一 q、同一解码尺度与同一物理预测；对照的唯一变化是误差度量。Autograd 分别核对 \\(2Se\\) 和 \\(2S^{-1}e\\)，而不是把物理坐标梯度与网络输出梯度混为一谈。最后在平方运算前选取有效元素，检验无效 NaN 的梯度为零。这里给定参考尺度用于解释几何，真实统计量应按训练集协议拟合。",
         "id": "4",
-        "lead": "动作标准化是把不同单位的动作映射到模型使用的坐标尺度。标准化后计算等权误差，相当于在物理坐标中采用某种加权度量。下面区分数值尺度、测量噪声与任务容忍度，避免把它当成中性换单位。"
+        "lead": "两根轴都偏了 1 厘米。第一根轴的示范通常只变 1 厘米，另一根轴却常常变半米。模型会把这两次偏差算成同样大的错误吗？",
+        "formula": "\\left(\\frac{\\hat a-\\mu}{s}-\\frac{a-\\mu}{s}\\right)^2=\\frac{(\\hat a-a)^2}{s^2}"
       },
       {
         "title": "动作块的参考锚点决定恢复公式",
@@ -515,7 +540,13 @@
           "如果执行时使用最新实测状态替换原来锚点，要说明这是重新定义参考还是控制补偿。变化的锚点会改变整段计划的几何含义，不一定等价于“更闭环”。对旋转动作，同样的问题通过矩阵连乘体现，更需要保留每段动作的原始参考与时间来源。"
         ],
         "id": "5",
-        "lead": "参考锚点是相对动作恢复为目标时所依据的姿态。整块动作可以共享一个观测锚点，也可以逐步相对前一个目标。它们形成不同标签与恢复规则，尤其影响延迟后丢弃前缀的处理。"
+        "lead": "参考锚点是相对动作恢复为目标时所依据的姿态。整块动作可以共享一个观测锚点，也可以逐步相对前一个目标。它们形成不同标签与恢复规则，尤其影响延迟后丢弃前缀的处理。",
+        "code": "start = 10\ndelta = [1, 3, 6]\np = start\nfor d in delta:\n    p += d\n    print(start + d, p)",
+        "codeExplanation": "左列始终从 10 恢复，右列从前一目标恢复。把输入换成 [1,2,3] 后，右列才能还原原来的 11、13、16。",
+        "tryIt": {
+          "prompt": "把这三个增量当作逐步指令累加，和加回同一个起点，最终分别到哪？",
+          "output": "11 11\n13 14\n16 20"
+        }
       },
       {
         "title": "用分层对照验证动作语义",
@@ -692,6 +723,22 @@
     ],
     "lead": "同样一个 0.2，在线性策略课表示向右移动 0.2 米。若控制器把它当作绝对坐标，夹爪从 0.5 出发会向左走到 0.2。训练标签和执行接口必须先对这个数达成一致。",
     "advancedSections": [
+      {
+        "id": "scale-gradients",
+        "title": "标准化如何改变梯度、采样和掩码？",
+        "lead": "下面把物理误差记为 e，把各维尺度排成对角矩阵 S。先把一个维度的权重推广到向量，再用 PyTorch 分别核对损失与梯度。",
+        "body": [
+          "令 \\(S=\\operatorname{diag}(s_1,\\ldots,s_D)\\)，各 \\(s_d>0\\)，\\(z=S^{-1}(a-\\mu)\\)。预测在物理坐标中的误差 \\(e=\\hat a-a\\)，映射到标准化坐标后为 \\(S^{-1}e\\)。因此普通平方损失变成 \\(e^\\top M e\\)，其中 \\(M=S^{-\\top}S^{-1}\\)；关于 \\(\\hat a\\) 的梯度是 \\(2Me\\)。标准化不仅使数值接近，还规定了哪些物理误差在优化中更昂贵。",
+          "损失贡献与共享参数梯度还需要区分。设网络输出 \\(q_\\theta\\)，解码为 \\(\\hat a=\\mu+S q_\\theta\\)。原始坐标损失对 q 的梯度为 \\(2Se\\)，标准化损失对 q 的梯度为 \\(2S^{-1}e\\)；再左乘网络 Jacobian 的转置才是参数梯度。某维误差大不必然主导每个参数，因为该维对应的 Jacobian 可能较小、为零或与其他维贡献抵消。下面保持同一输出 q 和同一物理预测，只更换误差度量，避免将模型结构变化混入对照。",
+          "生成模型还多一层含义：若标准化空间的初始噪声 \\(Z_0\\sim\\mathcal N(0,I)\\)，还原到物理坐标后 \\(A_0=\\mu+SZ_0\\)，其协方差是 \\(SS^\\top\\)。修改 s 同时改变物理坐标中的起始分布、插值路径与速度尺度，不只是把 loss 乘了权重。沿同一条路径有 \\(v_a=S v_z\\)；平移 \\(\\mu\\) 不进入导数。",
+          "尺度接近零时可设明确下界，但缺失或填充维仍需要独立 Mask。反变换也必须按正向操作的逆序进行：先把标准化值还原成增量，再用指定参考位姿恢复绝对命令。裁剪与分位数截断通常不可逆，往返对照应只要求在未截断区域恢复原值。",
+          "Standardization 使用 \\(\\frac{a-\\mu}{s}\\)；映射到 [−1,1] 的 Min-Max Scaling 使用 \\(\\frac{2(a-\\mathrm{lo})}{\\mathrm{hi}-\\mathrm{lo}}-1\\)，分别给物理平方误差施加 \\(\\frac{1}{s^2}\\) 和 \\(\\frac{4}{(\\mathrm{hi}-\\mathrm{lo})^2}\\) 的权重。分位数范围能够减小少数极值对尺度的影响，但裁剪会丢失尾部信息。常数维需要约定尺度下界和是否监督，缺失维需要独立 Mask；不同机器人混合时，先统一单位、动作含义和有效维，再决定使用公共统计量或已知机器人条件下的统计量。所有数据驱动统计仅在训练划分的有效元素上拟合，参见 [示教数据与采样](#/learn/data-quality)。",
+          "Padding 中即使有 NaN，也不能先计算平方误差再乘零 Mask，因为 NaN×0 仍为 NaN。有效位置应在危险运算前选择，分母按展开后的有效元素计数；没有有效监督的批次需要显式跳过或报错。下面同时检验无效元素不影响结果，而有效位置的非有限数值会被拒绝。"
+        ],
+        "formula": "\\begin{aligned}L_{\\rm raw}&=e^Te,&\\nabla_q L_{\\rm raw}&=2Se\\\\L_{\\rm norm}&=e^TS^{-T}S^{-1}e,&\\nabla_q L_{\\rm norm}&=2S^{-1}e\\\\\\nabla_\\theta L&=J_{q_\\theta}^T\\nabla_q L,&\\operatorname{Cov}(A_0)&=SS^T\\end{aligned}",
+        "code": "import torch\n\ntorch.set_default_dtype(torch.float64)\nscale = torch.tensor([0.01, 90., 1.])\ntarget = scale.clone()\nq = torch.zeros(3, requires_grad=True)  # normalized network output\ndecoded = scale*q\nerror = decoded-target\nraw_parts = error.square()\nnormalized_parts = (error/scale).square()\ng_raw, = torch.autograd.grad(raw_parts.sum(), q, retain_graph=True)\ng_norm, = torch.autograd.grad(normalized_parts.sum(), q)\ntorch.testing.assert_close(g_raw, -2*scale.square())\ntorch.testing.assert_close(g_norm, torch.full((3,), -2.))\ntorch.testing.assert_close(normalized_parts, torch.ones(3))\nunit = torch.tensor([1000., 1., 1.])\ntorch.testing.assert_close((error.detach()*unit/(scale*unit)).square(), normalized_parts.detach())\n\ndef masked_mse(prediction, target, valid):\n    selected = valid.expand_as(prediction)\n    if not selected.any():\n        raise ValueError(\"no valid target\")\n    p, y = prediction[selected], target[selected]\n    if not (torch.isfinite(p).all() and torch.isfinite(y).all()):\n        raise ValueError(\"nonfinite valid value\")\n    return (p-y).square().mean()\n\nprediction = torch.tensor([[[1., 2.], [float('nan'), float('nan')]]], requires_grad=True)\nlabels = torch.tensor([[[0., 0.], [float('nan'), float('nan')]]])\nvalid = torch.tensor([[[True], [False]]])\nloss = masked_mse(prediction, labels, valid)\ngradient, = torch.autograd.grad(loss, prediction)\ntorch.testing.assert_close(loss, torch.tensor(2.5))\ntorch.testing.assert_close(gradient, torch.tensor([[[1., 2.], [0., 0.]]]))\ntry:\n    masked_mse(prediction, labels, torch.ones_like(valid))\nexcept ValueError:\n    pass\nelse:\n    raise AssertionError(\"valid NaN must be rejected\")\nprint(\"raw per-coordinate loss:\", raw_parts.detach().tolist())\nprint(\"normalized per-coordinate loss:\", normalized_parts.detach().tolist())\nprint(\"gradient w.r.t. the same q:\", g_raw.tolist(), g_norm.tolist())\nprint(\"invalid NaN excluded; valid NaN rejected\")",
+        "codeExplanation": "两种损失共享同一 q、同一解码尺度与同一物理预测；对照的唯一变化是误差度量。Autograd 分别核对 \\(2Se\\) 和 \\(2S^{-1}e\\)，而不是把物理坐标梯度与网络输出梯度混为一谈。最后在平方运算前选取有效元素，检验无效 NaN 的梯度为零。这里给定参考尺度用于解释几何，真实统计量应按训练集协议拟合。"
+      },
       {
         "title": "完整相对位姿：顺序不可交换",
         "body": [

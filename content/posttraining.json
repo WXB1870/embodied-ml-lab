@@ -30,6 +30,7 @@
         "id": "objective-and-parameterization",
         "title": "SFT、行为克隆与 PEFT 分别改变什么",
         "body": [
+          "从本课末尾的两域回归实验挑两行。仅训练读出层时，目标测试探针的均方误差为 0.001861。多训练一组秩为 1 的 LoRA 后，目标误差为 0.003059，反而更大。这个小实验中实际发生了什么？先拆开一个低秩更新再回来看。",
           "监督微调 SFT 描述用成对输入和目标继续训练已有模型的阶段；行为克隆描述从示范条件学习动作策略的监督问题。二者可以同时成立。LoRA 或其他参数高效微调方法 PEFT 则约束哪些参数可更新、增量怎样表达，并没有自行指定监督目标。使用 LoRA 的策略仍需根据动作生成方式选用正确的损失与采样接口。",
           "离散动作 token 模型通常使用对齐后的交叉熵；固定方差高斯动作回归对应按尺度加权的 MSE；Diffusion 使用其噪声、数据或 velocity 参数化对应的目标；Flow Matching 回归条件速度。后两者的回归损失不能直接当成一段动作的 log π(a|c)，也不能因为都写作 MSE 就互换 target 或用于 PPO 概率比。生成目标详见 [生成式动作策略](#/learn/generative-policy)，策略密度与梯度问题见 [策略梯度](#/learn/policy-gradient)。",
           "全量微调让指定模型全部参数可更新；部分层解冻、LoRA、可训练提示向量或新增适配层限制了不同的函数空间。PEFT 是这些参数效率方案的上位概念，不等同于 LoRA，也不承诺某个固定的显存降低比例。先明确目标域与需要改变的表示，再选更新范围，最后用参数实际变化、有效梯度、保存恢复及验证集行为检查选择是否成立。",
@@ -37,7 +38,7 @@
         ],
         "formula": "\\min_{\\phi}\\ \\mathbb E_{(c,y)\\sim\\mathcal D}\\bigl[\\ell(f_{\\theta_0,\\phi}(c),y)\\bigr],\\qquad \\ell\\ \\text{defines the target},\\quad\\phi\\ \\text{defines trainable parameters}",
         "takeaway": "训练目标、更新参数化和部署采样器是三个独立的设计问题，必须分别与模型匹配。",
-        "lead": "监督微调（SFT）是用输入—目标对继续训练已有模型，行为克隆是从示范学习动作策略，PEFT 是限制可训练参数的一类方法。它们分别描述训练阶段、监督问题与更新形式，可以在同一训练中同时成立。",
+        "lead": "原货架上的策略已经会抓取。换灯后出现了一批新示范，怎样判断只训练少量参数是否够用？先把“要求模型学什么”和“允许哪些权重改变”分开。",
         "comparison": {
           "title": "按需要改变的部分选择微调范围",
           "columns": [
@@ -114,23 +115,13 @@
       {
         "title": "为什么常见初始化只让一个因子为零",
         "body": [
-          "设基础矩阵 \\(W_0\\in\\mathbb R^{d_{\\rm out}\\times d_{\\rm in}}\\)，低秩因子 \\(A\\in\\mathbb R^{r\\times d_{\\rm in}}\\)、\\(B\\in\\mathbb R^{d_{\\rm out}\\times r}\\)，\\(W=W_0+sBA\\)、\\(s=\\alpha/r\\)。令 \\(G=\\partial L/\\partial W\\)，则 \\(dW=s[(dB)A+B(dA)]\\)，并且标量损失的微分为 \\(dL=\\operatorname{tr}(G^\\top dW)\\)。",
-          "利用迹的循环性质，\\(\\operatorname{tr}(G^\\top(dB)A)=\\operatorname{tr}((GA^\\top)^\\top dB)\\)，\\(\\operatorname{tr}(G^\\top B(dA))=\\operatorname{tr}((B^\\top G)^\\top dA)\\)。与 \\(dL=\\operatorname{tr}((\\nabla_B L)^\\top dB)+\\operatorname{tr}((\\nabla_A L)^\\top dA)\\) 比较，便得到下方梯度。两个结果的形状分别与 \\(B\\)、\\(A\\) 完全相同。",
+          "令 \\(y=(1+BA)\\,2\\)，损失 \\(L=(y-4)^2/2\\)。起初输出 2，所以对 y 的导数是 −2。把 A 改动一点点，B 仍为 0，输出完全不变。把 B 增加 0.01，输出就增加 0.02。链式法则给出 A 的梯度为 0，B 的梯度为 −4。",
+          "令 G 表示损失对合并权重的梯度。矩阵形式也保留这种相互依赖，每个因子的梯度里都乘着另一个因子。下方公式采用缩放 α/r，[矩阵推导](#/learn/lora?section=lora-matrix-grad)给出了转置的位置。",
           "为在训练开始时保持基础层的前向结果，常用初始化令 \\(A\\) 随机、\\(B=0\\)，于是 \\(BA=0\\)。此时 \\(\\nabla_A L=sB^\\top G=0\\)，但 \\(\\nabla_B L=sGA^\\top\\) 一般可以非零；B 更新后 A 才可能开始学习。因而首步 A 的零梯度是该初始化的预期行为，并不单独说明梯度链断开。这里讨论的是数据损失的反向梯度，优化器的权重衰减或已有状态可能另外影响参数。",
           "若 A 与 B 同时初始化为零，两者梯度都包含另一个零因子，基础参数化会无法从这一点通过普通一阶更新起步。相反，如果 A、B 都随机，低秩分支开始时就改变了原模型行为。选择哪种初始化需要与“起始功能是否保持”的目标对应，不能只检查梯度张量是否存在。",
           "alpha/r 的缩放会影响输出增量与参数梯度的尺度。改变 r 时，即使 alpha 不变，也同时改变容量与缩放；这会使单纯把效果归因于“秩更大”不充分。实验记录应包含实际缩放、目标模块、初始化与学习率；若使用 rank-stabilized 等变体，应按其定义单独分析。"
         ],
         "formula": "\\frac{\\partial L}{\\partial A}=\\frac\\alpha rB^\\top G,\\qquad \\frac{\\partial L}{\\partial B}=\\frac\\alpha rGA^\\top\\quad(G=\\partial L/\\partial W)",
-        "example": {
-          "title": "首步零梯度的两种含义",
-          "steps": [
-            "A 随机、\\(B=0\\) 时，初始输出与基础层一致。",
-            "\\(\\frac{\\partial L}{\\partial A}\\) 中包含 B，因此 A 的首步梯度为零；\\(\\frac{\\partial L}{\\partial B}\\) 可以非零。",
-            "若 \\(A=B=0\\)，则两式都为零；若第一步 B 更新后 A 仍长期没有梯度，应继续检查路径和优化器。"
-          ],
-          "conclusion": "初始化预期、首步行为与后续更新需要分开判断。",
-          "afterParagraph": 3
-        },
         "focus": {
           "kind": "易错",
           "title": "一看到 A 首步零梯度就判断 LoRA 坏了",
@@ -138,7 +129,13 @@
           "check": "分别记录 A/B 的首步和第二步梯度、参数差值，并确认初始输出与原层相同。"
         },
         "id": "2",
-        "lead": "LoRA 的零增量初始化让新增分支最初不改变原线性层输出。通常只将一个因子置零，使另一个因子仍提供首步学习所需的方向。下面推导两因子梯度，解释它与同时置零的区别。"
+        "lead": "先把矩阵缩成两个数。基础层权重是 1，输入是 2，希望输出为 4。额外分支 A=1、B=0。两者都交给优化器，第一次更新到底会动谁？",
+        "code": "a, b = 1., 0.\nfor step in range(2):\n    y = (1+b*a)*2\n    da, db = (y-4)*2*b, (y-4)*2*a\n    print(step+1, round(y, 3), round(da, 3), round(db, 3))\n    a, b = a-0.1*da, b-0.1*db",
+        "codeExplanation": "四列依次为步数、更新前的输出、A 的梯度、B 的梯度。第一步把 B 更新到 0.4，第二步输出就成了 2.8，A 的梯度也变为 −0.96。若两者同时为零，两步都无法启动。",
+        "tryIt": {
+          "prompt": "先跑两步，再把初始 A 也设为零。两组梯度有什么不同？",
+          "output": "1 2.0 -0.0 -4.0\n2 2.8 -0.96 -2.4"
+        }
       },
       {
         "title": "合并权重的等价性有前提",
@@ -162,7 +159,7 @@
       },
       {
         "id": "controlled-transfer",
-        "title": "受控迁移实验：从零、冻结、LoRA 与全量适配",
+        "title": "多训练 98 个参数，为什么新任务误差还更大？",
         "body": [
           "下面构造可完整复现的两域回归。输入 \\(x\\in\\mathbb R^2\\)，源域为 \\(\\mathcal N(0,I_2)\\)，目标域为 \\(\\mathcal N((1.5,-1)^\\top,0.6^2I_2)\\)。两个域共用同一个真函数 \\(f^*(x)=\\sin(1.5x_1)+0.4x_2^2+0.3x_1x_2\\)；训练标签均为 \\(y=f^*(x)+\\epsilon\\)，ε 独立服从 \\(\\mathcal N(0,0.05^2)\\)。因此改变的是输入分布，不是给同一输入强行指定相互冲突的任务标签。这里 \\(x_1\\)、\\(x_2\\) 分别对应代码 x[:,0]、x[:,1]。",
           "模型为 2→32→32 的 Tanh 骨干和 32→1 的线性读出，不使用 BatchNorm 或 Dropout，以免混入批次统计与随机模式差异。固定 512 个源训练样本、48 个目标训练样本以及每域 2,048 个独立探针。探针标签使用无噪真函数，测量对条件均值的预测误差；对于训练完的固定模型和重新抽取的独立标签噪声，带噪总体 MSE 比这个风险多常数 \\(0.05^2\\)。训练集与探针 MSE 的数值不能直接解释为同一批数据上的泛化间隙。",
@@ -231,7 +228,11 @@
         "code": "\"\"\"CPU transfer experiment; no external data and no probe-based model selection.\"\"\"\nimport argparse\nimport copy\nimport json\nimport math\nimport time\nfrom pathlib import Path\n\nimport torch\nfrom torch import nn\nfrom torch.nn import functional as F\n\nSEED = 20261106\nPRETRAIN_STEPS, ADAPT_STEPS = 900, 600\nLEARNING_RATE, NOISE_STD = 0.01, 0.05\nRANK = 1\n\n\ndef generator(seed):\n    return torch.Generator(device=\"cpu\").manual_seed(seed)\n\n\ndef truth(x):\n    # Same conditional mean in both domains: no task-label conflict.\n    return (torch.sin(1.5 * x[:, 0]) + 0.4 * x[:, 1].square()\n            + 0.3 * x[:, 0] * x[:, 1])[:, None]\n\n\ndef dataset(n, mean, std, seed, noisy):\n    rng = generator(seed)\n    x = std * torch.randn(n, 2, generator=rng) + torch.tensor(mean)\n    y = truth(x)\n    if noisy:\n        y = y + NOISE_STD * torch.randn(n, 1, generator=rng)\n    return x, y\n\n\nclass Regressor(nn.Module):\n    def __init__(self):\n        super().__init__()\n        self.backbone = nn.Sequential(nn.Linear(2, 32), nn.Tanh(),\n                                      nn.Linear(32, 32), nn.Tanh())\n        self.head = nn.Linear(32, 1)\n\n    def forward(self, x):\n        return self.head(self.backbone(x))\n\n\nclass LowRankLinear(nn.Module):\n    def __init__(self, layer, rng):\n        super().__init__()\n        self.base = copy.deepcopy(layer).requires_grad_(False)\n        self.A = nn.Parameter(0.05 * torch.randn(RANK, layer.in_features,\n                                                generator=rng))\n        self.B = nn.Parameter(torch.zeros(layer.out_features, RANK))\n        self.scale = 1.0  # alpha/r = 1; alpha = rank = 1 in this experiment.\n\n    def forward(self, x):\n        return self.base(x) + self.scale * F.linear(F.linear(x, self.A), self.B)\n\n\ndef build_variant(name, initial, pretrained):\n    model = copy.deepcopy(initial if name == \"scratch\" else pretrained)\n    model.zero_grad(set_to_none=True)\n    if name == \"frozen\":\n        model.backbone.requires_grad_(False)\n    if name == \"lora\":\n        rng = generator(SEED + 20)\n        for i in (0, 2):\n            model.backbone[i] = LowRankLinear(model.backbone[i], rng)\n    return model\n\n\n@torch.no_grad()\ndef mse(model, data):\n    return F.mse_loss(model(data[0]), data[1]).item()\n\n\ndef scalar_norm(tensors):\n    return math.sqrt(sum(t.square().sum().item() for t in tensors))\n\n\ndef run():\n    started = time.perf_counter()\n    torch.manual_seed(SEED)\n    torch.set_num_threads(1)\n    # Fixed independent splits. Both observed training distributions use noise SD .05.\n    source_train = dataset(512, [0., 0.], 1.0, SEED + 1, True)\n    target_train = dataset(48, [1.5, -1.], 0.6, SEED + 2, True)\n    source_probe = dataset(2048, [0., 0.], 1.0, SEED + 3, False)\n    target_probe = dataset(2048, [1.5, -1.], 0.6, SEED + 4, False)\n    initial = Regressor()\n    pretrained = copy.deepcopy(initial)\n    pre_optimizer = torch.optim.Adam(pretrained.parameters(), lr=LEARNING_RATE)\n    for _ in range(PRETRAIN_STEPS):\n        pre_optimizer.zero_grad(set_to_none=True)\n        loss = F.mse_loss(pretrained(source_train[0]), source_train[1])\n        loss.backward()\n        pre_optimizer.step()\n    pretrained.zero_grad(set_to_none=True)\n    base_source = mse(pretrained, source_probe)\n    base_target = mse(pretrained, target_probe)\n    result = {\n        \"seed\": SEED, \"torch\": torch.__version__, \"device\": \"cpu\", \"dtype\": \"float32\",\n        \"config\": {\"source_n\": 512, \"target_n\": 48, \"probe_n_each\": 2048,\n                   \"pretrain_steps\": PRETRAIN_STEPS, \"adapt_steps\": ADAPT_STEPS,\n                   \"optimizer\": \"Adam; fresh state for every target run\",\n                   \"lr\": LEARNING_RATE, \"weight_decay\": 0., \"batching\": \"full batch\",\n                   \"source_mean\": [0., 0.], \"source_std\": 1.0,\n                   \"target_mean\": [1.5, -1.], \"target_std\": 0.6,\n                   \"label_noise_std\": NOISE_STD, \"probe_labels\": \"clean conditional mean\",\n                   \"rank\": RANK, \"lora_scale\": 1.0},\n        \"pretrained\": {\"source_probe_mse\": base_source, \"target_probe_mse\": base_target,\n                       \"source_train_noisy_mse\": mse(pretrained, source_train)},\n        \"methods\": [],\n    }\n    for name in (\"scratch\", \"frozen\", \"lora\", \"full\"):\n        model = build_variant(name, initial, pretrained)\n        trainable = [(n, p) for n, p in model.named_parameters() if p.requires_grad]\n        parameters = [p for _, p in trainable]\n        frozen = {n: p.detach().clone() for n, p in model.named_parameters()\n                  if not p.requires_grad}\n        before = {n: p.detach().clone() for n, p in trainable}\n        start_s, start_t = mse(model, source_probe), mse(model, target_probe)\n        start_training = mse(model, target_train)\n        with torch.no_grad():\n            difference = (model(target_probe[0]) - pretrained(target_probe[0])).abs().max().item()\n        if name != \"scratch\":\n            assert difference == 0., \"Pretrained adaptation routes must start identically\"\n        opt = torch.optim.Adam(parameters, lr=LEARNING_RATE)\n        curve = [{\"step\": 0, \"source_mse\": start_s, \"target_mse\": start_t,\n                  \"target_train_noisy_mse\": start_training}]\n        # Probe derivatives diagnose an update; never used by the optimizer or stopping rule.\n        source_grad = torch.autograd.grad(\n            F.mse_loss(model(source_probe[0]), source_probe[1]), parameters)\n        first_before = [p.detach().clone() for p in parameters]\n        with torch.no_grad():\n            source_output_before = model(source_probe[0]).clone()\n        first_step, lora_gradients = {}, {}\n        for step in range(1, ADAPT_STEPS + 1):\n            opt.zero_grad(set_to_none=True)\n            loss = F.mse_loss(model(target_train[0]), target_train[1])\n            assert torch.isfinite(loss)\n            loss.backward()\n            assert all(p.grad is not None and torch.isfinite(p.grad).all() for p in parameters)\n            if name == \"lora\" and step in (1, 2):\n                for suffix in (\"A\", \"B\"):\n                    value = scalar_norm([p.grad for n, p in trainable if n.endswith(\".\" + suffix)])\n                    lora_gradients[f\"step_{step}_{suffix}_norm\"] = value\n            opt.step()\n            if step == 1:\n                delta = [p.detach() - old for p, old in zip(parameters, first_before)]\n                linear_prediction = sum((g * d).sum().item() for g, d in zip(source_grad, delta))\n                actual_change = mse(model, source_probe) - start_s\n                first_step = {\"source_gradient_norm\": scalar_norm(source_grad),\n                              \"parameter_step_norm\": scalar_norm(delta),\n                              \"linear_source_change\": linear_prediction,\n                              \"actual_source_change\": actual_change,\n                              \"taylor_remainder\": actual_change - linear_prediction}\n                if name == \"frozen\":\n                    # Fixed features + a linear head make the source MSE exactly quadratic.\n                    with torch.no_grad():\n                        quadratic_term = (model(source_probe[0]) - source_output_before).square().mean().item()\n                    assert abs(actual_change - linear_prediction - quadratic_term) < 2e-7\n                    first_step[\"exact_head_quadratic_term\"] = quadratic_term\n            if step % 100 == 0:\n                curve.append({\"step\": step, \"source_mse\": mse(model, source_probe),\n                              \"target_mse\": mse(model, target_probe),\n                              \"target_train_noisy_mse\": mse(model, target_train)})\n        frozen_equal = all(torch.equal(dict(model.named_parameters())[n], v)\n                           for n, v in frozen.items())\n        frozen_no_grad = all(dict(model.named_parameters())[n].grad is None for n in frozen)\n        assert frozen_equal and frozen_no_grad\n        low_rank_checks = []\n        if name == \"lora\":\n            assert lora_gradients[\"step_1_A_norm\"] == 0.\n            assert lora_gradients[\"step_1_B_norm\"] > 0. and lora_gradients[\"step_2_A_norm\"] > 0.\n            for i in (0, 2):\n                layer = model.backbone[i]\n                delta = (layer.scale * (layer.B @ layer.A)).detach()\n                observed_rank = int(torch.linalg.matrix_rank(delta))\n                assert observed_rank <= RANK and delta.norm().item() > 0.\n                low_rank_checks.append({\"layer\": i, \"shape\": list(delta.shape),\n                                        \"rank\": observed_rank, \"frobenius_norm\": delta.norm().item()})\n        parameter_change = scalar_norm([p.detach() - before[n] for n, p in trainable])\n        assert parameter_change > 0.\n        final_s, final_t = mse(model, source_probe), mse(model, target_probe)\n        result[\"methods\"].append({\n            \"method\": name, \"trainable_parameters\": sum(p.numel() for p in parameters),\n            \"stored_parameters\": sum(p.numel() for p in model.parameters()),\n            \"initial_source_mse\": start_s, \"initial_target_mse\": start_t,\n            \"initial_target_train_noisy_mse\": start_training,\n            \"final_source_mse\": final_s, \"final_target_mse\": final_t,\n            \"target_train_noisy_mse\": mse(model, target_train),\n            \"source_change_from_pretrained\": None if name == \"scratch\" else final_s - base_source,\n            \"initial_pretrained_output_maxdiff\": None if name == \"scratch\" else difference,\n            \"frozen_parameters_exactly_equal\": frozen_equal,\n            \"frozen_parameters_have_no_grad\": frozen_no_grad,\n            \"trainable_parameter_change_norm\": parameter_change,\n            \"first_step\": first_step, \"lora_gradients\": lora_gradients,\n            \"low_rank_checks\": low_rank_checks, \"curve\": curve,\n        })\n    result[\"seconds_in_process\"] = time.perf_counter() - started\n    result[\"checks_passed\"] = True\n    return result\n\n\nif __name__ == \"__main__\":\n    parser = argparse.ArgumentParser()\n    parser.add_argument(\"--output\", default=\"transfer_results.json\")\n    args = parser.parse_args()\n    results = run()\n    Path(args.output).write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding=\"utf-8\")\n    for row in results[\"methods\"]:\n        print(row[\"method\"], \"trainable\", row[\"trainable_parameters\"],\n              \"target\", round(row[\"final_target_mse\"], 6),\n              \"source\", round(row[\"final_source_mse\"], 6))\n    print(\"seconds\", round(results[\"seconds_in_process\"], 3), \"checks passed\")\n",
         "codeExplanation": "保存为 transfer_controlled.py，运行 python transfer_controlled.py；仅依赖 PyTorch 和标准库。默认写出 transfer_results.json，可用 --output 指定路径。build_variant 明确初始化和可训练范围；source_grad 只用于解释首步，优化器只接收目标训练 loss。测试覆盖预训练路线初始输出相等、冻结参数与梯度、LoRA 第一/第二步梯度、增量秩，以及固定特征源风险变化的精确二次等式。常数步数在看探针前已固定，没有早停或择优报告。代码统计的是机制与误差，不测试某一种方法必胜。",
         "takeaway": "预训练有益、继续适配有益、目标域泛化改善以及旧域保持，是四个需要分别检查的结论。",
-        "lead": "上一节的风险变化关系需要一个能够控制变量的实验来核对。这里固定数据生成函数与预训练起点，只改变目标域上的更新范围。保留未适配基座作为参照，可以同时检验迁移收益、过拟合与旧域退化，而不是只比较几个训练后的损失。"
+        "lead": "回到开头的结果。仅训练读出层有 33 个可训练参数，LoRA 加读出层有 131 个。先比较训练集，再看两份独立探针，判断降低的到底是哪一列。",
+        "predict": {
+          "ask": "若主要目标是在新域上预测准确，同时尽量保留原任务，表中这次运行会先复查哪种方案？",
+          "answer": "只训练读出层在四条适配路线中同时得到最小的目标探针误差和源探针误差。应先尝试复现它，再换种子验证排名。单次小型回归实验不能说明真实 VLA 上的排序。"
+        }
       }
     ],
     "shapes": [
@@ -432,6 +433,15 @@
     },
     "advancedSections": [
       {
+        "id": "lora-matrix-grad",
+        "title": "把两个标量换回矩阵，首步梯度还成立吗？",
+        "lead": "标量算例省略了秩缩放。恢复矩阵后，先写出增量权重的微分，再沿着矩阵乘法把损失变化分配给两个因子。",
+        "body": [
+          "设基础矩阵 \\(W_0\\in\\mathbb R^{d_{\\rm out}\\times d_{\\rm in}}\\)，低秩因子 \\(A\\in\\mathbb R^{r\\times d_{\\rm in}}\\)、\\(B\\in\\mathbb R^{d_{\\rm out}\\times r}\\)，\\(W=W_0+sBA\\)、\\(s=\\alpha/r\\)。令 \\(G=\\partial L/\\partial W\\)，则 \\(dW=s[(dB)A+B(dA)]\\)，并且标量损失的微分为 \\(dL=\\operatorname{tr}(G^\\top dW)\\)。",
+          "利用迹的循环性质，\\(\\operatorname{tr}(G^\\top(dB)A)=\\operatorname{tr}((GA^\\top)^\\top dB)\\)，\\(\\operatorname{tr}(G^\\top B(dA))=\\operatorname{tr}((B^\\top G)^\\top dA)\\)。与 \\(dL=\\operatorname{tr}((\\nabla_B L)^\\top dB)+\\operatorname{tr}((\\nabla_A L)^\\top dA)\\) 比较，便得到下方梯度。两个结果的形状分别与 \\(B\\)、\\(A\\) 完全相同。"
+        ]
+      },
+      {
         "title": "微调范围由实际更新路径决定",
         "body": [
           "全量微调更新骨干及任务模块；冻结骨干只训练新增层；部分解冻只更新指定参数集合。名称描述的是意图，真正行为要由 requires_grad、前向计算图、优化器参数组与 step 前后参数差值共同确认。参数有梯度但没进优化器不会更新，进了优化器却与 loss 无关也不会学到目标。",
@@ -557,7 +567,13 @@
           "一项 \\(\\nabla p_a\\) 乘除同一个正数 \\(p_a\\)，得到 \\(p_a\\nabla\\log p_a\\)。外面的 \\(p_a\\) 恰好是这个动作被抽中的频率。于是每次只需要用实际抽到的动作算 \\(R_a\\nabla\\log p_a\\)，长期平均就能恢复上面的求和。",
           "减掉共同的状态基线 1 后，少掉的期望梯度是 \\(1\\cdot\\nabla\\sum_a p_a=0\\)。对右侧分数求导，选右的贡献是 \\(2(1-0.2)=1.6\\)，选左是 \\((-0.5)(-0.2)=0.1\\)。平均得到 \\(0.2\\times1.6+0.8\\times0.1=0.4\\)。它恰好等于直接求导得到的 \\(2.5p(1-p)\\)。",
           "现在把一步任务换成完整轨迹。下面的推导会多出环境转移和多个时刻，但把求和改写成采样平均的想法没变。"
-        ]
+        ],
+        "code": "p, baseline = 0.2, 1\nleft = (0.5-baseline) * (-p)\nright = (3-baseline) * (1-p)\nmean = (1-p)*left + p*right\nprint(round(left, 3), round(right, 3), round(mean, 3))",
+        "codeExplanation": "只对右侧的打分求导，选左时 log 概率的导数是 −p，选右时为 1−p。两项分别乘优势，再按采样概率加权。基线取 3 后，只剩左侧那一项贡献梯度，期望仍是 0.4。这里算的是增大回报的方向，最小化损失时再加负号。",
+        "tryIt": {
+          "prompt": "固定旧策略 p=0.2，把基线从 1 改成 3。右侧那一项为零，平均梯度也会消失吗？",
+          "output": "0.1 1.6 0.4"
+        }
       },
       {
         "title": "从示教标签转向期望回报",
@@ -951,6 +967,10 @@
         "predict": {
           "ask": "旧概率仍是 0.2，新概率降到 0.15。代码里的对数差应该是什么符号？",
           "answer": "新概率更小，所以 log(0.15) − log(0.2) 为负。取指数得到 0.75。如果算出 1.33，先检查新旧概率的位置。"
+        },
+        "tryIt": {
+          "prompt": "把新概率列表的最后一项改成 0.15，检查比值是在 1 的哪一边。",
+          "output": "1.0\n1.5\n0.5"
         }
       },
       {
@@ -1041,6 +1061,12 @@
         "predict": {
           "ask": "把 λ 从 0 调到 1，第一步的优势会增加多少？",
           "answer": "λ 为 0 时只有第一步误差 1.4。λ 为 1 时再加 0.9 × 1，得到 2.3。用折扣回报减去旧估值也能验算，1 + 0.9 × 2 − 0.5 = 2.3。"
+        },
+        "code": "gamma, lam = 0.9, 0.5\nrewards = [1, 2]\nvalues = [0.5, 1, 0]  # 最后一项为终止状态的尾值\nfuture = 0.\nfor i in [1, 0]:\n    delta = rewards[i] + gamma*values[i+1] - values[i]\n    future = delta + gamma*lam*future\n    print(i, round(future, 3), round(future+values[i], 3))",
+        "codeExplanation": "按倒序输出下标、优势和价值目标。最后一步后没有后继优势，所以 λ 只改变第一步。这里是自然终止的单段轨迹，下一节再考虑截断。",
+        "tryIt": {
+          "prompt": "只将 λ 从 0.5 改到 0 或 1。最后一步和第一步哪个受影响？",
+          "output": "1 1.0 2.0\n0 1.85 2.35"
         }
       },
       {
@@ -1296,7 +1322,11 @@
         ],
         "formula": "L_{DPO}=-\\log\\sigma\\left(\\beta\\left[\\log\\frac{\\pi_\\theta(y_w|x)}{\\pi_{ref}(y_w|x)}-\\log\\frac{\\pi_\\theta(y_l|x)}{\\pi_{ref}(y_l|x)}\\right]\\right)",
         "code": "from math import exp, log1p\ndef loss(w, l, ref_w, ref_l, beta=1.0):\n    z = beta * ((w-ref_w) - (l-ref_l))\n    return max(-z, 0) + log1p(exp(-abs(z)))\n\nprint(round(loss(-2., -2.5, -3., -2.), 3))",
-        "codeExplanation": "输出 0.201。把当前模型的两项都加 0.3，差值保持不变。现在试试[实现偏好损失](#/learn/dpo-grpo?tab=exercise&anchor=exercise-task)。"
+        "codeExplanation": "输出 0.201。把当前模型的两项都加 0.3，差值保持不变。现在试试[实现偏好损失](#/learn/dpo-grpo?tab=exercise&anchor=exercise-task)。",
+        "tryIt": {
+          "prompt": "把当前模型对两条回答的对数概率同时加 0.3，损失会改变吗？",
+          "output": "0.201"
+        }
       },
       {
         "id": "dpo-reference",
@@ -1530,25 +1560,40 @@
     "sections": [
       {
         "id": "action-marginal",
-        "title": "标准 PPO / GRPO 为什么需要动作概率",
-        "lead": "给定策略条件 \\(s\\) 和同一个已采样动作块 \\(a\\)，PPO 的比值以及采用重要性比的 GRPO 目标都需要新旧策略在同一随机变量上的 log-prob。组内基线改变的是优势估计，概率比依然需要对应的采样分布。",
+        "title": "两条生成路径都能抓对，PPO 应该用哪个概率？",
+        "lead": "假设你保存了一条成功的动作和生成它时的一串随机数。你可以给这条生成路径打分。这样就知道策略有多大概率生成这个动作了吗？先把连续采样换成只有两条路的例子。",
         "body": [
+          "想象生成器先等概率地抽到甲或乙，再给出最终动作。旧模型在甲、乙两条路上给出同一动作 a 的概率分别为 0.8 和 0.2，新模型改成 0.6 和 0.4。只看甲会以为动作变少了，只看乙又会以为动作变多了。",
+          "如果只关心最终动作 a，就要把两条路的贡献加起来。旧模型是 0.5 × 0.8 + 0.5 × 0.2 = 0.5，新模型也是 0.5。于是最终动作的概率比为 1。如果选择优化内部转移，就需要明确记录走过哪条路。下面把有限求和换成积分。",
           "设反向扩散从 \\(x_K\\sim p_K\\) 出发，动作块是 \\(a=x_0\\)。单个随机去噪转移可以有高斯密度，最终动作的条件密度要对整条未观测路径积分。测试时调用采样器得到 \\(a\\)，仍然缺少标准动作级 PPO 比值所需的两侧边际密度。",
           "确定性 Flow ODE 将随机初始噪声推到动作分布。满足可逆和正则条件时可通过连续变换公式，将基分布密度与速度场散度沿轨迹积分来估计密度。常见 VLA 推理只解速度 ODE，额外的散度、反向求解和数值误差使得反复计算大动作块的精确概率比代价很高。",
           "行为克隆的去噪 MSE 衡量预测误差，速度回归 MSE 衡量向量场误差。这些训练标量缺少动作似然的归一化与潜变量积分。把它们直接当成 log-prob，会让裁剪边界对应到训练误差尺度。"
         ],
-        "formula": "\\begin{aligned}p_\\theta(a\\mid s)&=\\int p_K(x_K)\\prod_{k=1}^{K}p_\\theta(x_{k-1}\\mid x_k,s)\\,\\mathrm d x_{1:K},\\quad x_0=a,\\\\ r_\\theta(s,a)&=\\exp\\!\\bigl(\\log p_\\theta(a\\mid s)-\\log p_{\\rm old}(a\\mid s)\\bigr).\\end{aligned}"
+        "formula": "\\begin{aligned}p_\\theta(a\\mid s)&=\\int p_K(x_K)\\prod_{k=1}^{K}p_\\theta(x_{k-1}\\mid x_k,s)\\,\\mathrm d x_{1:K},\\quad x_0=a,\\\\ r_\\theta(s,a)&=\\exp\\!\\bigl(\\log p_\\theta(a\\mid s)-\\log p_{\\rm old}(a\\mid s)\\bigr).\\end{aligned}",
+        "code": "p = 0.5\nold = [0.8, 0.2]\nnew = [0.6, 0.4]\ndef marginal(probs):\n    return p*probs[0] + (1-p)*probs[1]\nprint([round(b/a, 3) for a,b in zip(old, new)])\nprint(round(marginal(new)/marginal(old), 3))",
+        "codeExplanation": "第一行的路径比值是 0.75 和 2。第二行的动作比值在等概率选路时为 1。改为八成走甲后，比值变成 0.56 / 0.68，约为 0.824。两种情况下都不能简单平均第一行。",
+        "tryIt": {
+          "prompt": "把抽中甲的概率从 0.5 改到 0.8，新旧模型保持相同的选路规则。最终动作的比值还等于 1 吗？",
+          "output": "[0.75, 2.0]\n1.0"
+        }
       },
       {
         "id": "weighted-regression",
         "title": "利用离线数据做优势加权回归",
-        "lead": "高回报数据能够提升已有动作模式的学习权重。AWR 从回报与状态基线估计优势，AWAC 用离策略 critic 估计优势，并推动 actor 学习回放中的高优势动作。",
+        "lead": "现在换一批离线记录。只知道每段动作和它的结果，没保存生成路径，也没保存旧概率。我们能否保留原来的速度回归，让表现较好的那条示范对更新影响更大？",
         "body": [
+          "两段动作的平均平方误差分别是 1 和 4。普通平均给出 2.5。假如第一段得到两倍权重，就会变成 (2 × 1 + 1 × 4) / 3 = 2。这个数字下降并不意味着模型进步了，预测和标签压根没变。下一步才用加权后的损失更新模型。",
           "原始 AWR/AWAC 的 actor 损失是以 \\(\\exp(\\hat A/\\beta)\\) 加权的对数似然。生成式 VLA 可以沿用其样本加权思想，用可计算的速度或噪声回归替换似然目标。这是一种优势加权生成式行为克隆，继承了基本采样与回归流程。",
           "例子选用噪声到数据的方向。对每个观测对应的动作块抽取噪声 \\(\\epsilon\\) 和生成时间 \\(t\\)，令 \\(x_t=(1-t)\\epsilon+ta\\)，回归目标为 \\(a-\\epsilon\\)。先把动作时序和动作维归约成每块一个误差，再乘上停止梯度的样本权重。示例在批内归一化权重，使损失更易读，实际训练也可用裁剪后的指数权重做批均值。",
           "温度 \\(\\beta\\) 越小，权重越集中。错误的 critic 可能把分布外或偶然高回报样本放大。监控权重分布、有效样本数和低频成功模式的保留情况。数据支持不足时，补采相同任务阶段的有效轨迹。"
         ],
-        "formula": "\\mathcal L=\\frac{\\sum_i w_i\\lVert v_\\theta(x_{t_i},t_i,s_i)-(a_i-\\epsilon_i)\\rVert^2}{\\sum_i w_i},\\qquad w_i=\\exp(\\hat A_i/\\beta)."
+        "formula": "\\mathcal L=\\frac{\\sum_i w_i\\lVert v_\\theta(x_{t_i},t_i,s_i)-(a_i-\\epsilon_i)\\rVert^2}{\\sum_i w_i},\\qquad w_i=\\exp(\\hat A_i/\\beta).",
+        "code": "from math import exp, log\nbeta = 1\nweights = [exp(a/beta) for a in [log(2), 0]]\nshare = weights[0] / sum(weights)\nprint(round(share, 3), round(share*1 + (1-share)*4, 3))",
+        "codeExplanation": "温度减半，原来的权重比 2∶1 变成 4∶1，第一条占 80%，损失变成 1.6。比较两个模型时保持同一评估口径，另测真实成功率。",
+        "tryIt": {
+          "prompt": "用优势 [ln 2, 0] 产生 2∶1 的权重。把温度从 1 降到 0.5，第一条记录会占多少？",
+          "output": "0.667 2.0"
+        }
       },
       {
         "id": "denoising-mdp",
@@ -1581,7 +1626,37 @@
           "随机路径可存为 [B,K+1,T,D]，每步高斯元素 log-prob [B,K,T,D] 沿 T、D 求和成为 [B,K]。组采样将批展开为 [B,G,K,T,D]，优势 [B,G] 沿 K 广播。如果机器人轨迹另有环境时序 H，在采样和训练缓冲中单独保留这一轴。",
           "只有动作与反馈时，优势加权回归对日志的要求较低。已有可复现的随机扩散采样器和交互回报时，可使用 DPPO 的逐步更新。需要对确定性流做在线组采样时，先验证所选随机转移具有可计算的密度，再评估修改采样器的成本。",
           "抓取策略可以凭奖励变得更准。可任务要求把盒子送进篮子，谁来核验取对了盒子、决定何时移动，以及失败后先重试哪一步？"
-        ]
+        ],
+        "comparison": {
+          "title": "从手里的日志决定下一步",
+          "columns": [
+            "手里有什么",
+            "可以先算什么",
+            "还要核对什么"
+          ],
+          "rows": [
+            [
+              "示范动作和结果",
+              "回报或优势加权的回归损失",
+              "优势怎样估计，权重是否过度集中"
+            ],
+            [
+              "随机去噪路径和旧转移分数",
+              "同一转移的新旧对数概率差",
+              "采样约定、方差和条件是否一致"
+            ],
+            [
+              "确定性积分轨迹",
+              "每一步的速度和状态更新",
+              "若需要概率比，另行建立密度或随机采样协议"
+            ],
+            [
+              "同一条件的一组奖励",
+              "组内相对优势",
+              "有无可比较的策略分数，奖励是否全一样"
+            ]
+          ]
+        }
       }
     ],
     "shapes": [

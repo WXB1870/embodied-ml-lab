@@ -163,10 +163,46 @@ function renderComparison(c){
  if(!c)return '';
  return `<section class="comparison"><h3>${inline(c.title)}</h3><div class="table-wrap"><table><thead><tr>${c.columns.map(x=>`<th>${inline(x)}</th>`).join('')}</tr></thead><tbody>${c.rows.map(row=>`<tr>${row.map(x=>`<td>${inline(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`;
 }
+function sectionCode(s){
+ if(!s.code||s.tryIt)return '';
+ const fragment=s.codeKind==='fragment';
+ const body=codeBlock(s.code,fragment?'Python · 实现片段':'Python')+
+  (s.codeExplanation?`<p class="code-note">${inline(s.codeExplanation)}</p>`:'');
+ const count=s.code.trimEnd().split('\n').length;
+ if(count<=20||fragment)return body;
+ return `<details class="detail-box"><summary>查看完整代码（${count} 行）</summary><div class="detail-body">${body}</div></details>`;
+}
+const trialEdits=new Map();
+function trialRows(source){return Math.max(3,Math.min(20,source.trimEnd().split('\n').length));}
+function renderTrial(item,s){
+ if(!s.tryIt||!s.code)return '';
+ const key=item.id+':'+s.id,source=trialEdits.get(key)??s.code;
+ const rows=trialRows(source);
+ const label='trial-'+item.id+'-'+s.id;
+ return `<div class="trial" data-trial="${esc(key)}">
+  <label for="${esc(label)}">${inline(s.tryIt.prompt)}</label>
+  <div class="code-frame">
+   <div class="code-toolbar">
+    <span>Python <span class="trial-status" role="status"></span></span>
+    <div><button type="button" data-action="reset-trial">还原</button>
+     <button type="button" data-action="copy-trial">复制</button>
+     <button type="button" data-action="run-trial" title="Ctrl / ⌘ + Enter">运行</button>
+     <button type="button" data-action="stop-code" hidden>停止</button>
+    </div>
+   </div>
+   <textarea id="${esc(label)}" class="trial-input" spellcheck="false" wrap="soft" autocapitalize="off" autocomplete="off" rows="${rows}">${esc(source)}</textarea>
+   <pre class="trial-output" aria-label="运行输出" aria-live="polite" tabindex="0" hidden></pre>
+  </div>
+  <details class="trial-reference"><summary>核对原例输出与推导</summary>
+   <pre tabindex="0">${esc(s.tryIt.output)}</pre>
+   <p>${inline(s.codeExplanation)}</p>
+  </details>
+ </div>`;
+}
 function renderSection(s,index,kind,item){
  const scene=s.quote?.length?`<blockquote>${s.quote.map(p=>`<p>${inline(p)}</p>`).join('')}</blockquote>`:'';
  const formula=s.formula?`<div class="formula">${mathMarkup(s.formula,true)}</div>`:'';
- return `<section class="article-section" id="${sectionId(kind,s,index)}" data-reading-section><h2>${item.theoryOnly?'':`<span class="section-number">${pad(index+1)}</span>`}${inline(cleanTitle(s.title))}</h2>${s.lead?`<p class="section-lead">${inline(s.lead)}</p>`:''}${s.formulaFirst?formula:''}${scene}${renderFigures(s,0)}${renderWorkedExample(s.example,0)}${s.body.map((p,i)=>`<p>${inline(p)}</p>${renderFigures(s,i+1)}${renderWorkedExample(s.example,i+1)}`).join('')}${s.formulaFirst?'':formula}${kind==='lesson'?renderCourseLab(item.id,s.id):''}${s.bullets?.length?`<ul${item.theoryOnly?' class="diagnostic-list"':''}>${s.bullets.map(b=>`<li>${inline(b)}</li>`).join('')}</ul>`:''}${s.code?codeBlock(s.code,s.codeKind==='fragment'?'Python · 实现片段':'Python')+(s.codeExplanation?`<p class="code-note">${inline(s.codeExplanation)}</p>`:''):''}${renderFigures(s)}${renderComparison(s.comparison)}${renderWorkedExample(s.example)}${renderFocus(s.focus)}${s.predict?`<details class="prediction"><summary>${inline(s.predict.ask)}</summary><p>${inline(s.predict.answer)}</p></details>`:''}${kind==='lesson'&&!item.theoryOnly?renderPseudocode(item.id,s.id):''}</section>`;
+ return `<section class="article-section" id="${sectionId(kind,s,index)}" data-reading-section><h2>${item.theoryOnly?'':`<span class="section-number">${pad(index+1)}</span>`}${inline(cleanTitle(s.title))}</h2>${s.lead?`<p class="section-lead">${inline(s.lead)}</p>`:''}${s.formulaFirst?formula:''}${scene}${renderFigures(s,0)}${renderWorkedExample(s.example,0)}${s.body.map((p,i)=>`<p>${inline(p)}</p>${renderFigures(s,i+1)}${renderWorkedExample(s.example,i+1)}`).join('')}${s.formulaFirst?'':formula}${kind==='lesson'?renderCourseLab(item.id,s.id):''}${s.bullets?.length?`<ul${item.theoryOnly?' class="diagnostic-list"':''}>${s.bullets.map(b=>`<li>${inline(b)}</li>`).join('')}</ul>`:''}${sectionCode(s)}${renderFigures(s)}${renderComparison(s.comparison)}${renderWorkedExample(s.example)}${renderTrial(item,s)}${renderFocus(s.focus)}${s.predict?`<details class="prediction"><summary>${inline(s.predict.ask)}</summary><p>${inline(s.predict.answer)}</p></details>`:''}${kind==='lesson'&&!item.theoryOnly?renderPseudocode(item.id,s.id):''}</section>`;
 }
 function renderFigures(section,afterParagraph){
  const figures=section.figures||(section.figure?[section.figure]:[]);
@@ -450,7 +486,7 @@ function buildSearchIndex(){
   }
  }
 }
-function sectionSearchText(s){return [s.predict?.ask||'',s.predict?.answer||'',s.lead||'',...(s.quote||[]),...s.body,...(s.bullets||[]),s.code||'',s.codeExplanation||'',s.formula?'\\['+s.formula+'\\]':'',s.example?[s.example.title,...s.example.steps,s.example.conclusion].join(' '):'',s.focus?[s.focus.title,s.focus.explanation,s.focus.check].join(' '):''].join(' ');}
+function sectionSearchText(s){return [s.tryIt?.prompt||"",s.predict?.ask||'',s.predict?.answer||'',s.lead||'',...(s.quote||[]),...s.body,...(s.bullets||[]),s.code||'',s.codeExplanation||'',s.formula?'\\['+s.formula+'\\]':'',s.example?[s.example.title,...s.example.steps,s.example.conclusion].join(' '):'',s.focus?[s.focus.title,s.focus.explanation,s.focus.check].join(' '):''].join(' ');}
 function searchHighlight(text,terms){
  const escaped=terms.map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).filter(Boolean);if(!escaped.length)return esc(text);
  const re=new RegExp(escaped.join('|'),'gi');let out='',last=0;

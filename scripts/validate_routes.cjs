@@ -280,6 +280,25 @@ test('Revised chapters surface the opening formula and link to a small runnable 
  }
 });
 
+test('All non-appendix coding lessons have editable examples with a separate output',()=>{
+ const ids=curriculum.modules.filter(m=>m.id!=='appendix').flatMap(m=>m.lessons);
+ for(const id of ids){
+  const lesson=lessons.find(l=>l.id===id);
+  const trials=lesson.sections.filter(s=>s.tryIt);
+  if(lesson.theoryOnly){assert.equal(trials.length,0);continue;}
+  assert.ok(trials.length,id+' needs a runnable example');
+  const html=fs.readFileSync(path.join(dist,'learn',id,'index.html'),'utf8');
+  assert.equal((html.match(/data-action="run-trial"/g)||[]).length,trials.length,id);
+  for(const s of trials){
+   assert.ok(html.includes(`data-trial="${id}:${s.id}"`));
+   assert.ok(html.includes(`for="trial-${id}-${s.id}"`));
+   assert.ok(html.includes(`id="trial-${id}-${s.id}"`));
+  }
+  const exercise=evaluate(`renderLesson(byId[${JSON.stringify(id)}],'exercise','python',new URLSearchParams())`);
+  assert.ok(!exercise.includes('run-trial')&&exercise.includes('id="code-editor"'));
+ }
+});
+
 test('Core code pages start with the running example and retain unique code frames',()=>{
  for(const id of ['mlp','cnn-receptive-field','flow-matching']){
   const lesson=lessons.find(l=>l.id===id);

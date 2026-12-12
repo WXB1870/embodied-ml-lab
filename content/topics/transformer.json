@@ -143,14 +143,12 @@
         "设 Norm 的 Jacobian 为 \\(J_N\\)、分支为 \\(J_F\\)。Pre-Norm 局部 Jacobian 是 \\(J_{\\mathrm{pre}}=I+J_FJ_N\\)，Post-Norm 是 \\(J_{\\mathrm{post}}=J_N(I+J_F)\\)，各项在对应的输入位置求值。前者的恒等旁路没有穿过 \\(J_N\\)；后者的全部梯度都经过它。将分支 \\(F\\) 置零时，Pre-Norm 是恒等映射，Post-Norm 仍是 \\(\\operatorname{Norm}(x)\\)，所以两者应使用不同的零分支测试。",
         "归一化影响哪些方向，已在[LayerNorm 的 Jacobian 推导](#/learn/normalization?section=2)中建立。这里使用其中的结果：标准化会删除共同平移方向，并压缩整体尺度方向。因此是否让恒等旁路穿过归一化，是实际的函数与梯度差别；若包含学习仿射参数，还需将它的逐通道缩放纳入 \\(J_N\\)，不能直接沿用纯标准化的矩阵。",
         "恒等项也不能保证梯度范数下界：分支导数可能与它抵消。残差流的尺度还取决于 \\(\\operatorname{Cov}(x,F(x))\\)，不能只用“每层加一点”判断多层累积。Pre-Norm 保留了可用路径，但稳定训练仍依赖初始化、深度、分支尺度和优化设置。",
-        "到这里，残差的两次相加与归一化位置已经确定，但 F 还只是一个符号。注意力把别处的信息带到当前位置之后，网络还需要对这些内容进行非线性重组；这正是下一节 FFN 的工作。"
+        "到这里，残差的两次相加与归一化位置已经确定，但 F 还只是一个符号。注意力把别处的信息带到当前位置之后，网络还需要对这些内容进行非线性重组；这正是下一节 FFN 的工作。",
+        "对应到模型，第一次写成 `x = x + dropout(attention(norm1(x), allowed))`，第二次写成 `x = x + dropout(ffn(norm2(x)))`。这是 Block 的两行核心计算，依赖 attention、两个 norm、ffn 和 dropout。[完整实现](#/learn/transformer?tab=code&anchor=demo-tiny-causal-lm) 的 `Block.forward` 额外展开 FFN 维度、无效 Query 清零和缓存返回；训练态 Dropout 为 0.1，数值对照在 eval 下关闭。"
       ],
       "formula": "J_{\\rm pre}=I+J_FJ_N,\\qquad J_{\\rm post}=J_N(I+J_F)",
-      "code": "x = x + dropout(attention(norm1(x), allowed))\nx = x + dropout(ffn(norm2(x)))",
       "takeaway": "残差、归一化范围与顺序都是模型计算的一部分，不只是训练技巧。",
       "lead": "Transformer Block 是可以重复堆叠的基本网络单元，通常将注意力、逐位置 FFN、残差连接与归一化组合在一起。主案例的 Pre-LN Block 先读取上下文，再处理更新后的特征，每次都把分支结果加回原表示。先看完整结构，再展开 FFN。",
-      "codeKind": "fragment",
-      "codeExplanation": "这是 Block 的两行核心计算，依赖 attention、两个 norm、ffn 和 dropout。[完整实现](#/learn/transformer?tab=code&anchor=demo-tiny-causal-lm) 的 `Block.forward` 额外展开 FFN 维度、无效 Query 清零和缓存返回；训练态 Dropout 为 0.1，数值对照在 eval 下关闭。",
       "example": {
         "title": "两次相加用的是哪一个输入？",
         "afterParagraph": 1,
@@ -164,6 +162,12 @@
       "predict": {
         "ask": "让 FFN 分支输出全零，整个 Block 会原样返回 [1,2] 吗？",
         "answer": "第一次相加已经把表示更新为 [1.5,1]。第二次只加零，最终仍是 [1.5,1]。要得到原输入，还需要注意力分支的输出也为零。"
+      },
+      "code": "def add(a, b):\n    return [i+j for i, j in zip(a, b)]\nx = [1, 2]\nattn = [0.5, -1]\nffn = [-0.5, 0.2]\nresidual = add(x, attn)\nprint(add(residual, ffn))",
+      "codeExplanation": "第一条残差已把输入更新到 [1.5,1]。用这个结果继续相加才得到 [1,1.2]。换回 x 得到 [0.5,2.2]，丢掉了注意力分支直接传来的部分。这里固定分支输出，单独检查接线。",
+      "tryIt": {
+        "prompt": "把最后一行的 `residual` 换回 `x`。两次输出为什么不同？",
+        "output": "[1.0, 1.2]"
       }
     },
     {

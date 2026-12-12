@@ -57,8 +57,12 @@ def topic_markdown(topic):
         if not section.get('formulaFirst'):lines.append(formula)
         lines += ['- ' + item for item in section.get('bullets', [])]
         if section.get('code'):
+            trial=section.get('tryIt')
+            if trial:lines.append('**'+trial['prompt']+'**')
             if section.get('codeKind')=='fragment':lines += ['实现片段（所需上下文见代码说明）：']
-            lines += ['```python\n' + section['code'] + '\n```', section.get('codeExplanation', '')]
+            lines.append('```python\n' + section['code'] + '\n```')
+            if trial:lines.append('原例输出\n\n```text\n'+trial['output']+'\n```')
+            lines.append(section.get('codeExplanation',''))
         lines += [section_learning_markdown(section)]
     for demo in topic['implementations']:
         lines += ['## ' + demo['title'], demo['description'], '```python\n' + demo['source'] + '\n```']
