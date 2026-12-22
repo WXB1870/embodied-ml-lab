@@ -181,6 +181,32 @@
       ]
     },
     {
+      "title": "Kinex · ROS 2 物理运行时与程序/技能蒸馏",
+      "url": "https://kinex-agent.org/",
+      "repo": "https://github.com/stacx-lab/kinex",
+      "license": "Apache-2.0；公开运行时与配套 Kinex-Sim；论文实验配置需分别核对",
+      "observe": "2026-12-08 技术报告。Device 层以 ROS 2 类型化接口暴露本体/仿真/模型；Execution 层用持久 Python asyncio 运行时及统一 world clock 组合局部控制；Skill 层按需载入程序性知识。与 RAX 的探索编程互补：重点是仿真和真机同一设备契约，以及单任务无模型程序 Code-as-Policy 与跨任务可复用库 Code-as-Skill 的区分。",
+      "boundary": "论文 RoboDojo 42 任务×2 布局（84 局/配置、seed 0）同预算自评：高推理档 Basic 77.38%、Code-as-Skill 79.76%；RoboCasa 50 目标任务作者报告 41%→82%。双臂 YAM 真机仅叠碗、立瓶各三布局，不能外推任意本体或接触任务。非官方云榜分数，未覆盖形式化安全验证。",
+      "lessons": [
+        "agent-architecture",
+        "skill-orchestration",
+        "agent-evaluation"
+      ]
+    },
+    {
+      "title": "WorldScape R²SI · 跨任务共享执行库的递归改进",
+      "url": "https://arxiv.org/abs/2612.11024",
+      "repo": "https://github.com/manifoldai-research/R2SI",
+      "license": "公开预览版 Agent、外层迭代及评估代码；12 月论文终版同版本复现未核实",
+      "observe": "2026-12-07 论文补充跨任务实验。内层 Robot Agent 检索示例、调用共享 Skills/Python 工具和局部策略；外层 Recursion Agent 从多局记录提出候选修订，在开发任务配对测试后发布。与 RoboScript 的任务记忆相比，重点是跨任务共享执行库；与 RAX 的单技能探索相比，重点是跨局版本选择及迁移。论文实验固定推理及策略权重。",
+      "boundary": "RoboDojo 作者自评 Score 56.69→70.85，终版 SR 63.13%；8 个未参与修订/选版的 Open 任务 SR 60%；RoboCasa365 同 Franka 接口且关闭检索和策略调用，10 任务 62%→72%。同模型基线是系统级比较，非单独 RSI 因果效应。公开仓库含预览版外层循环，WSP 训练接口仍为 stub；不能把 10 月预览榜成绩和 12 月自评混用。",
+      "lessons": [
+        "planning-memory",
+        "skill-orchestration",
+        "agent-evaluation"
+      ]
+    },
+    {
       "title": "RoboScript · World Interaction-driven Continual Learning",
       "url": "https://github.com/ArcheOne-AI/RoboScript",
       "repo": "https://github.com/ArcheOne-AI/RoboScript",
@@ -199,6 +225,19 @@
       "license": "公开代码与项目资料",
       "observe": "把 VLA rollout、视觉定位、抓取和放置等能力作为可监控、可中断的工具，由 Agent 根据子目标和异常重新路由。",
       "boundary": "适合研究 VLA 中途接管与工具编排；真机实验规模和监控器所用状态信息需要结合论文设置解读。",
+      "lessons": [
+        "skill-orchestration",
+        "closed-loop-recovery",
+        "agent-evaluation"
+      ]
+    },
+    {
+      "title": "PLAMI · VLA 执行监控与选择性接管",
+      "url": "https://www.di.ens.fr/willow/research/plami/",
+      "repo": "https://github.com/sarapieri/plami",
+      "license": "CC BY-NC 4.0；公开 Agent 工具、仿真/策略服务及复现实验脚本",
+      "observe": "2026-12-11 论文。冻结 VLA 执行带预算的子目标，返回停止原因、步数、夹爪事件和本体状态；按需读关键帧，失败先重试，再用 RGB-D 几何定位及直接规控纠正。与 VoLoAgent 同属物理技能编排，重点是结构化监控回执、按需介入与无特权终止。",
+      "boundary": "作者报告 RoboCasa365 50 任务 500 局从 53.8% 到 71.4%；RoboVoLo 126 任务 378 局达 55.6%（VoLoAgent 41.8%）；UR5 五任务 12% 到 94%，使用微调的 π₀.₅。15 任务消融无直接控制 52% 对完整 80%，Agent-only 基础工具 63.3%、7.75 美元/局对完整 80%、2.16 美元/局。成本为模型 API，非实时控制保证；真机完整复现未核实。",
       "lessons": [
         "skill-orchestration",
         "closed-loop-recovery",
